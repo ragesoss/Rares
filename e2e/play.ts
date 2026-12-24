@@ -14,7 +14,11 @@ export async function standIn(page: Page): Promise<void> {
   });
 }
 
+/** So many new players from one address would look like a script, so everybody comes from a network of their own. */
+const elsewhere = () => ({ 'X-Forwarded-For': [10, ...Array.from({ length: 3 }, () => Math.floor(Math.random() * 256))].join('.') });
+
 export const test = base.extend({
+  extraHTTPHeaders: async ({}, use) => use(elsewhere()),
   page: async ({ page }, use) => {
     await standIn(page);
     await use(page);
@@ -34,7 +38,7 @@ export const sticksOut = (page: Page): Promise<string[]> =>
 
 /** Somebody else, with a browser of their own. */
 export async function somebody(browser: Browser): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
+  const page = await (await browser.newContext({ extraHTTPHeaders: elsewhere() })).newPage();
   await standIn(page);
   return page;
 }

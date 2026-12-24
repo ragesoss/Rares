@@ -98,7 +98,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const shelf = page.getByRole('dialog', { name: 'A beautiful picture' }).getByRole('button', { name: /^Use “/ });
       await expect(shelf.first()).toBeVisible();
       await check(page, 'the shelf');
-      await shelf.first().click();
+      // Four of these run at the same time, and no two hosts can have the same picture.
+      await shelf.nth(2 + (project.name === 'phone' ? 0 : 1) + (colorScheme === 'dark' ? 2 : 0)).click();
       await check(page, 'a host’s desk with a picture');
     });
   });

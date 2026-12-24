@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 8899;
 const DEMO_PORT = 8898;
+/** `TRUST_PROXY` lets every test come from a network of its own. See `test` in e2e/play.ts. */
+const shared = { RESTOCK: 'off', ADMIN_TOKEN: 'e2e', TRUST_PROXY: '1' };
 
 /**
  * Runs the built game twice: as a server on its first day, and as a demo that has some days behind it and a
@@ -22,12 +24,12 @@ export default defineConfig({
     {
       command: 'npm run -s build && npm run -s start',
       url: `http://localhost:${PORT}/healthz`,
-      env: { PORT: String(PORT), DATABASE_PATH: ':memory:', RESTOCK: 'off', ADMIN_TOKEN: 'e2e' },
+      env: { ...shared, PORT: String(PORT), DATABASE_PATH: ':memory:' },
     },
     {
       command: 'npm run -s demo -- --players=30 --days=6',
       url: `http://localhost:${DEMO_PORT}/healthz`,
-      env: { PORT: String(DEMO_PORT), RESTOCK: 'off', ADMIN_TOKEN: 'e2e' },
+      env: { ...shared, PORT: String(DEMO_PORT) },
     },
   ],
 });
