@@ -3,6 +3,7 @@ import type { Hono } from 'hono';
 import { createApp, type AppOptions } from '../src/server/app.ts';
 import type { CardStory, Reveal, Table } from '../src/shared/types.ts';
 import { rollOver } from '../src/server/daily.ts';
+import { networkOf } from '../src/server/limits.ts';
 import { addCards } from '../src/server/stock.ts';
 import { type World, card, createWorld, join, makeCard, playFor, stockWorld } from './helpers.ts';
 
@@ -169,6 +170,17 @@ describe('the gallery', () => {
     expect(await ids('suit=beautiful')).toEqual([]);
     expect(await ids('tier=3')).toEqual([]);
   });
+});
+
+it.each([
+  ['192.0.2.1', '192.0.2.1'],
+  ['::ffff:192.0.2.1', '::ffff:192.0.2.1'],
+  ['2001:db8:1:2:3:4:5:6', '2001:db8:1:2'],
+  ['2001:db8:1:2:ffff::', '2001:db8:1:2'],
+  ['2001:db8::1', '2001:db8:0:0'],
+  ['::1', '0:0:0:0'],
+])('counts %s as %s, because one visitor can have every address in a network', (address, network) => {
+  expect(networkOf(address)).toBe(network);
 });
 
 describe('open data', () => {

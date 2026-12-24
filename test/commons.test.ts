@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CommonsBusy, type CommonsPage, type NewCard, authorName, cardName, fetchBatch, isGone, isText, plain, readableDate, toNewCard, yearOf,
 } from '../src/server/commons.ts';
-import { DEFAULT_LEVELS, addCards, createRests, nextSearch, runSearch, veinSearch } from '../src/server/stock.ts';
+import { DEFAULT_LEVELS, FEATURED, addCards, createRests, nextSearch, runSearch, veinSearch } from '../src/server/stock.ts';
 import { THEMES } from '../src/shared/themes.ts';
 import { VEINS } from '../src/server/veins.ts';
 import { card, createWorld, stockWorld } from './helpers.ts';
@@ -101,6 +101,8 @@ describe('turning a file into a card', () => {
   it('knows recognition when it sees it', () => {
     expect(accepted({ meta: { Assessments: 'quality|featured|potd' } }).badge).toBe('featured');
     expect(accepted({ meta: { Assessments: 'valued' } }).badge).toBe('valued');
+    // Only Featured Pictures get to be picture of the day.
+    expect(accepted({ meta: { Assessments: 'quality|potd' } }).badge).toBe('featured');
   });
   it('counts use in articles, not on talk or user pages', () => {
     const use = (title: string, ns: string) => ({ title, wiki: 'en.wikipedia.org', url: 'https://en.wikipedia.org/', ns });
@@ -205,6 +207,10 @@ describe('restocking', () => {
       userAgent: 'test', fetch: answer({ query: { pages }, continue: { clcontinue: '20|Berlin' } }),
     });
     expect(batch.accepted.map((entry) => entry.id)).toEqual([10]);
+  });
+  it('takes the search’s word for it that a picture is Featured', async () => {
+    const batch = await runSearch(FEATURED, { userAgent: 'test', fetch: answer({ query: { pages: [page()] } }) });
+    expect(batch.accepted).toMatchObject([{ badge: 'featured' }]);
   });
   it('drops pages that only look unused because the list of uses was cut off', async () => {
     // Uses come in order of file name, so everything from the cut on is unknown.

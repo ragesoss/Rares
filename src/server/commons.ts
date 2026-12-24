@@ -57,6 +57,8 @@ export interface Search {
   theme: ThemeId;
   vein: string;
   query: string;
+  /** What everything this finds has been awarded, whether or not its own page says so. */
+  badge?: Badge;
 }
 
 /** Query parameters for one random batch of files with everything the parser needs. */
@@ -311,8 +313,11 @@ export function authorName(artist: string): string {
   return shorten(name, 80);
 }
 
-const badgeOf = (assessments: string): Badge | null =>
-  (['featured', 'quality', 'valued'] as const).find((badge) => assessments.split('|').includes(badge)) ?? null;
+/** Pictures of the day and of the year are picked from the Featured ones, though not all of them say both. */
+const badgeOf = (assessments: string): Badge | null => {
+  const words = assessments.split('|').map((word) => (word === 'potd' || word === 'poty' ? 'featured' : word));
+  return (['featured', 'quality', 'valued'] as const).find((badge) => words.includes(badge)) ?? null;
+};
 
 const withoutQuery = (url: string) => url.split('?')[0]!;
 const safeUrl = (url: string) => (/^https?:\/\//.test(url) ? url : null);

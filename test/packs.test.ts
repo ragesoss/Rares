@@ -28,6 +28,21 @@ describe('dealing', () => {
     for (let i = 0; i < 5; i++) dealTable(world, await join(world));
     expect(world.db.all('SELECT tier, control_id FROM packs')).toEqual(Array(15).fill({ tier: 1, control_id: null }));
   });
+
+  it('saves the step to Legendary for people who have played before', async () => {
+    const world = createWorld();
+    stockWorld(world, 60);
+    world.db.run('UPDATE cards SET tier = 3 WHERE id % 2 = 0');
+    world.db.run('UPDATE cards SET tier = 2 WHERE id % 2 = 1');
+    const tiers = () => new Set(world.db.all<{ tier: number }>('SELECT tier FROM packs WHERE played_at IS NULL').map((pack) => pack.tier));
+    for (let i = 0; i < 5; i++) dealTable(world, await join(world));
+    expect(tiers()).toEqual(new Set([2]));
+    const regular = await join(world);
+    world.db.run('UPDATE players SET packs = 1 WHERE id = ?', regular.id);
+    for (let i = 0; i < 10; i++) redeal(world, reload(world, regular));
+    expect(tiers()).toContain(3);
+  });
+
   it('leaves unopened packs where they were', async () => {
     const player = await join(world);
     expect(dealTable(world, player)).toEqual(dealTable(world, player));

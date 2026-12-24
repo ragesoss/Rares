@@ -82,8 +82,9 @@ export function sealed(ctx: Context, pack: PackRow): SealedPack {
 
 function deal(ctx: Context, player: PlayerRow, theme: ThemeId): PackRow | null {
   // Nobody comes back after a dull first pack, so newcomers get cards other people have already kept.
+  // Making a Legendary is something to look forward to, and better left to somebody who has played before.
   const newcomer = player.packs === 0;
-  const climbing = newcomer || ctx.random() < CLIMBING_RATE ? findClimbing(ctx, player, theme) : null;
+  const climbing = newcomer || ctx.random() < CLIMBING_RATE ? findClimbing(ctx, player, theme, newcomer ? TIER.rare : TOP_PACK_TIER) : null;
   const tier = climbing?.tier ?? TIER.common;
   const cards = climbing?.cards ?? findFresh(ctx, player, theme);
   if (cards.length < PACK_SIZE) return null;
@@ -141,9 +142,9 @@ const seen = (ctx: Context, pack: PackRow): Set<number> =>
 const UNSEEN = 'NOT EXISTS (SELECT 1 FROM seen s WHERE s.player_id = ? AND s.card_id = c.id)';
 
 /** Five cards of the same tier that other people have kept and this player has never judged. */
-function findClimbing(ctx: Context, player: PlayerRow, theme: ThemeId): { tier: number; cards: number[] } | null {
+function findClimbing(ctx: Context, player: PlayerRow, theme: ThemeId, highest: number): { tier: number; cards: number[] } | null {
   const ready: { tier: number; cards: Candidate[] }[] = [];
-  for (let tier: number = TOP_PACK_TIER; tier > TIER.common; tier--) {
+  for (let tier = highest; tier > TIER.common; tier--) {
     const cards = ctx.db.all<Candidate>(
       `SELECT c.id, c.author, c.vein FROM cards c
        WHERE c.state = 'pool' AND c.tier = ? AND c.held_by IS NULL AND (? = 'wild' OR c.theme = ?) AND ${UNSEEN}

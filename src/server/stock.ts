@@ -30,7 +30,7 @@ const BASE = 'filemime:image/jpeg fileres:>1400';
 /** Wild really is wild: a random draw from every large JPEG on Commons. */
 export const WILD: Search = { theme: 'wild', vein: '', query: BASE };
 /** Q63348049 is Wikidata's item for "Wikimedia Commons featured picture". */
-export const FEATURED: Search = { theme: 'wild', vein: '', query: 'filemime:image/jpeg haswbstatement:P6731=Q63348049' };
+export const FEATURED: Search = { theme: 'wild', vein: '', query: 'filemime:image/jpeg haswbstatement:P6731=Q63348049', badge: 'featured' };
 
 export const veinSearch = (theme: ThemeId, vein: string, deep: boolean): Search => ({
   theme, vein, query: `${deep ? 'deepcategory' : 'incategory'}:"${vein}" ${BASE}`,
@@ -95,7 +95,8 @@ export async function runSearch(search: Search, options: FetchOptions): Promise<
   const pages = await fetchBatch(search.query, options);
   const accepted = pages
     .map((page) => toNewCard(page, search.theme, search.vein))
-    .filter((card): card is NewCard => typeof card !== 'string');
+    .filter((card): card is NewCard => typeof card !== 'string')
+    .map((card) => (search.badge ? { ...card, badge: search.badge } : card));
   return { search, fetched: pages.length, accepted };
 }
 

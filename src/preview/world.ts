@@ -33,7 +33,7 @@ export function tastes(cards: readonly Pick<PreviewCard, 'id' | 'appeal' | 'suit
 /** Cards kept ready for the visitor in every theme: a pack's worth and a spare. */
 const READY = PACK_SIZE + 1;
 /** In this many themes, a pack's worth of cards others have already kept. A small box would hardly ever have five by itself. */
-const CLIMBING = 7;
+const CLIMBING = 6;
 /** Pictures from this many of the visitor's last packs don't come back yet. */
 const RECENT = 4;
 
@@ -67,7 +67,7 @@ export function goRound(ctx: Context, crowd: Crowd): void {
     const themes = shuffled(THEMES.map((theme) => theme.id), random);
     const climbing = themes.filter((theme) => [TIER.uncommon, TIER.rare, TIER.epic].some((tier) => ready(theme, tier) >= PACK_SIZE));
     for (const theme of themes.filter((id) => !climbing.includes(id)).slice(0, Math.max(0, CLIMBING - climbing.length))) {
-      const tier = random() < 0.6 ? TIER.uncommon : random() < 0.75 ? TIER.rare : TIER.epic;
+      const tier = random() < 0.65 ? TIER.uncommon : random() < 0.95 ? TIER.rare : TIER.epic;
       for (const card of renew(theme, READY - ready(theme, tier))) crowd.raise(card, tier);
     }
     for (const theme of themes) {
