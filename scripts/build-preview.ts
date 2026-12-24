@@ -15,7 +15,7 @@ import type { Context } from '../src/server/context.ts';
 import { createCrowd, seeded } from '../src/server/crowd.ts';
 import { openDatabase } from '../src/server/db-node.ts';
 import { ROOT, USER_AGENT } from '../src/server/site.ts';
-import { addCards } from '../src/server/stock.ts';
+import { addCards } from '../src/server/cards.ts';
 import { dayOf, dayStart } from '../src/shared/rules.ts';
 
 const { values } = parseArgs({ options: { pictures: { type: 'string', default: `${ROOT}data/pictures` }, out: { type: 'string', default: `${ROOT}dist-preview` } } });
@@ -41,9 +41,9 @@ const today = dayOf(Date.now());
 let clock = dayStart(today) - 8 * DAY + 10 * 3_600_000;
 const ctx: Context = { db: openDatabase(':memory:'), now: () => clock, random: seeded(11), demo: true };
 addCards(ctx, cards);
-const crowd = await createCrowd(ctx, CROWD_SIZE, tastes(cards));
+const crowd = createCrowd(ctx, CROWD_SIZE, tastes(cards));
 while (dayOf(clock) < today) {
-  crowd.playDaily(0.8);
+  crowd.playToday(0.8);
   for (let pack = 0; pack < 24; pack++) {
     passTime(ctx, crowd, 1);
     clock += 1_500_000;
@@ -51,7 +51,7 @@ while (dayOf(clock) < today) {
   clock = dayStart(dayOf(clock)) + DAY + 10 * 3_600_000;
 }
 clock = dayStart(today) + 1_000;
-crowd.playDaily(0.6);
+crowd.playToday(0.6);
 
 await build({
   configFile: false,

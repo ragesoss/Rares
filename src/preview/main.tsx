@@ -5,6 +5,9 @@ import '../web/styles/base.css';
 import '../web/styles/cards.css';
 import '../web/styles/play.css';
 import '../web/styles/pages.css';
+import '../web/styles/round.css';
+import '../web/styles/friends.css';
+import '../web/styles/desk.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApp } from '../server/app.ts';
@@ -15,6 +18,7 @@ import { dayOf } from '../shared/rules.ts';
 import { App } from '../web/App.tsx';
 import { setTransport } from '../web/api.ts';
 import { useHashes } from '../web/router.ts';
+import { createFriends } from './friends.ts';
 import { loadSqlite, openInBrowser } from './sqlite.ts';
 import { recall, remember } from './storage.ts';
 import { CROWD_SIZE, type PreviewCard, type Snapshot, catchUp, clearOut, passTime, restore, tastes, topUp } from './world.ts';
@@ -52,15 +56,18 @@ async function openServer() {
     restore(db, world.snapshot, dayOf(Date.now()));
   }
   const ctx = contextFor(db);
-  const crowd = await createCrowd(ctx, CROWD_SIZE, tastes(world.tastes));
+  const taste = tastes(world.tastes);
+  const crowd = createCrowd(ctx, CROWD_SIZE, taste);
+  const friends = createFriends(ctx, taste.appeal);
   if (token) {
-    catchUp(ctx, crowd, saved!.at, (time) => (clock = time));
+    catchUp(ctx, crowd, friends, saved!.at, (time) => (clock = time));
     clearOut(ctx, world.snapshot);
   }
 
   const app = createApp({
     ctx,
     publicUrl: null,
+    welcome: friends.welcome,
     sessions: { read: () => token, write: (_, next) => (token = next), clear: () => (token = undefined) },
   });
   let saving: ReturnType<typeof setTimeout> | undefined;
@@ -74,7 +81,11 @@ async function openServer() {
     if (document.visibilityState === 'visible' && ((await recall())?.at ?? 0) > savedAt) location.reload();
   });
   // The others keep playing while somebody is looking.
-  setInterval(() => document.visibilityState === 'visible' && passTime(ctx, crowd, 1), 20_000);
+  setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    passTime(ctx, crowd, 1);
+    friends.visit();
+  }, 15_000);
   return {
     async handle(request: Request, changes: boolean): Promise<Response> {
       const response = await app.fetch(request);
@@ -93,6 +104,6 @@ setTransport(async (path, init) => (await opening).handle(new Request(new URL(pa
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App notice={<p className="notice">A preview. The other players are simulated, and with only {__PICTURES__} pictures in the box you’ll see some twice.</p>} />
+    <App notice={<p className="notice">A preview: everyone else here is simulated.</p>} />
   </StrictMode>,
 );

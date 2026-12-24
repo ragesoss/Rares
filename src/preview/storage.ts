@@ -12,8 +12,12 @@ const request = <T>(asked: IDBRequest<T>) =>
   });
 
 async function shelf(mode: IDBTransactionMode): Promise<IDBObjectStore> {
-  const opening = indexedDB.open('rares', 1);
-  opening.onupgradeneeded = () => opening.result.createObjectStore('world');
+  const opening = indexedDB.open('rares', 2);
+  opening.onupgradeneeded = () => {
+    // Worlds from before there were friends in them have no days for those to look back on.
+    if (opening.result.objectStoreNames.contains('world')) opening.result.deleteObjectStore('world');
+    opening.result.createObjectStore('world');
+  };
   return (await request(opening)).transaction('world', mode).objectStore('world');
 }
 

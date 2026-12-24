@@ -8,7 +8,8 @@ import { type Context, shuffled } from '../server/context.ts';
 import type { CrowdOptions, createCrowd } from '../server/crowd.ts';
 import { type Db, type SqlValue, transaction } from '../server/db.ts';
 import { pull } from '../server/gallery.ts';
-import { PACK_SIZE, REACTIONS, type Reaction, TIER, addDays, dayOf, dayStart } from '../shared/rules.ts';
+import { PACK_SIZE, REACTIONS, type Reaction, TIER, addDays, dayOf, dayStart, isDay } from '../shared/rules.ts';
+import type { createFriends } from './friends.ts';
 import { THEMES } from '../shared/themes.ts';
 
 /** A card with a guess at how much people will like it, for the simulated ones to go by. */
@@ -19,7 +20,8 @@ export interface PreviewCard extends NewCard {
 
 export const CROWD_SIZE = 36;
 const DAY = 86_400_000;
-type Crowd = Awaited<ReturnType<typeof createCrowd>>;
+type Crowd = ReturnType<typeof createCrowd>;
+type Friends = ReturnType<typeof createFriends>;
 
 export function tastes(cards: readonly Pick<PreviewCard, 'id' | 'appeal' | 'suit'>[]): CrowdOptions {
   const known = new Map(cards.map((card) => [card.id, card]));
@@ -105,28 +107,30 @@ export function liveThrough(ctx: Context, crowd: Crowd, { days, packs }: { days:
   for (let day = days; day > 0; day--) {
     const start = today - day * DAY;
     setClock(start);
-    crowd.playDaily(0.7);
+    crowd.playToday(0.7);
     for (let pack = 0; pack < packs; pack++) {
       setClock(start + (pack * DAY) / 2 / packs);
       passTime(ctx, crowd, 1);
     }
   }
   setClock(null);
-  crowd.playDaily(0.4);
+  crowd.playToday(0.4);
 }
 
 /** Live through the days this copy was closed, the last few of them at least. */
-export function catchUp(ctx: Context, crowd: Crowd, since: number, setClock: (time: number | null) => void): void {
+export function catchUp(ctx: Context, crowd: Crowd, friends: Friends, since: number, setClock: (time: number | null) => void): void {
   const now = Date.now();
   const today = dayOf(now);
   const earliest = addDays(today, -3);
   for (let day = dayOf(since) > earliest ? dayOf(since) : earliest; day < today; day = addDays(day, 1)) {
     setClock(Math.max(since, dayStart(day) + 20 * 3_600_000));
-    crowd.playDaily(0.5);
+    crowd.playToday(0.5);
+    friends.visit();
     passTime(ctx, crowd, 12);
   }
   setClock(null);
-  crowd.playDaily(0.5);
+  crowd.playToday(0.5);
+  friends.visit();
   passTime(ctx, crowd, Math.min(12, Math.floor((now - since) / 600_000)));
 }
 
@@ -150,7 +154,7 @@ export function dump(db: Db, day: string): Snapshot {
 export function restore(db: Db, { day, tables }: Snapshot, today: string): void {
   const days = Math.round((dayStart(today) - dayStart(day)) / DAY);
   const moved = (column: string, value: SqlValue): SqlValue => {
-    if (typeof value === 'string' && (column === 'day' || column === 'last_daily')) return addDays(value, days);
+    if (typeof value === 'string' && ['day', 'last_daily', 'opened', 'round'].includes(column) && isDay(value)) return addDays(value, days);
     if (typeof value === 'number' && value > 0 && (column === 'at' || column === 'last_played' || column.endsWith('_at'))) return value + days * DAY;
     return value;
   };
@@ -163,15 +167,23 @@ export function restore(db: Db, { day, tables }: Snapshot, today: string): void 
 
 const insertInto = (table: string, columns: string[]) => `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`;
 
-/** A newer copy of the preview may hold more pictures. Add them to a box that is already in use. */
+/** A newer copy of the preview may hold more pictures and more days. Add them to a box that is already in use. */
 export function topUp(db: Db, { tables }: Snapshot): void {
   const { columns, rows } = tables.cards!;
   const idOf = (row: SqlValue[]) => row[columns.indexOf('id')] as number;
+  const launchOf = (row: SqlValue[]) => row[columns.indexOf('launch')] as number;
   const known = new Set(db.all<{ id: number }>('SELECT id FROM cards').map((card) => card.id));
   transaction(db, () => {
     for (const row of rows.filter((entry) => !known.has(idOf(entry)))) {
       db.run(insertInto('cards', columns), ...row.map((value, index) => (columns[index] === 'finder_id' ? null : value)));
       forget(db, idOf(row));
+      db.run('UPDATE cards SET launch = ? WHERE id = ?', launchOf(row), idOf(row));
+    }
+    const fives = tables.fives;
+    const isNew = (row: SqlValue[]) => !db.get('SELECT 1 FROM fives WHERE house = ?', row[fives!.columns.indexOf('house')]!);
+    for (const row of fives?.rows.filter(isNew) ?? []) {
+      const known = fives!.columns.flatMap((column, index): [string, SqlValue][] => (['id', 'opened'].includes(column) ? [] : [[column, row[index]!]]));
+      db.run(insertInto('fives', known.map(([column]) => column)), ...known.map(([, value]) => value));
     }
   });
 }
