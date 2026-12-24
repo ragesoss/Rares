@@ -8,7 +8,7 @@ import { countdown, longDay, percent, plural, shortDay } from '../format.ts';
 import { useLoad, useNow, useTitle } from '../hooks.ts';
 import { share } from '../share.ts';
 
-export function Daily({ shareUrl, onPlay }: { shareUrl: string; onPlay: (state: DailyState) => void }) {
+export function Daily({ shareUrl, onPlay }: { shareUrl: string | null; onPlay: (state: DailyState) => void }) {
   useTitle('The Daily Five');
   const { data, problem, retry } = useLoad(() => api.daily(), []);
   const past = useLoad(() => api.dailies(), []);
@@ -69,7 +69,7 @@ function Archive({ days }: { days: CrownedDay[] }) {
   );
 }
 
-export function DailyOn({ day, shareUrl }: { day: string; shareUrl: string }) {
+export function DailyOn({ day, shareUrl }: { day: string; shareUrl: string | null }) {
   useTitle(`The Daily Five, ${longDay(day)}`);
   const { data, problem, retry } = useLoad(() => api.dailyOn(day), [day]);
   return (
@@ -90,13 +90,13 @@ export function shareText(result: DailyResult): string {
   return `Rares · Daily Five · ${shortDay(result.day)}\n${squares}${score}`;
 }
 
-function Results({ result, closes, shareUrl }: { result: DailyResult; closes?: string; shareUrl: string }) {
+function Results({ result, closes, shareUrl }: { result: DailyResult; closes?: string; shareUrl: string | null }) {
   const { mine } = result;
   const [shared, setShared] = useState(false);
   const known = mine?.duels.filter((duel) => duel.agree !== null) ?? [];
   const agreed = known.filter((duel) => duel.agree! >= 0.5).length;
   const send = async () => {
-    if ((await share(shareText(result), `${shareUrl}/daily`)) !== 'copied') return;
+    if ((await share(shareText(result), shareUrl && `${shareUrl}/daily`)) !== 'copied') return;
     setShared(true);
     setTimeout(() => setShared(false), 2_500);
   };

@@ -11,8 +11,8 @@ export async function register(ctx: Context, options: { simulated?: boolean } = 
     const id = randomId(10);
     const name = inventName(ctx.random, (candidate) => nameTaken(ctx, candidate));
     ctx.db.run(
-      'INSERT INTO players (id, name, pseudonym, simulated, created_at) VALUES (?, ?, ?, ?, ?)',
-      id, name, randomId(12), options.simulated ? 1 : 0, ctx.now(),
+      'INSERT INTO players (id, name, simulated, created_at) VALUES (?, ?, ?, ?)',
+      id, name, options.simulated ? 1 : 0, ctx.now(),
     );
     return playerById(ctx, id)!;
   });
@@ -316,8 +316,8 @@ export function forget(ctx: Context, player: PlayerRow): void {
     db.run('UPDATE climbs SET player_id = NULL WHERE player_id = ?', player.id);
     db.run('UPDATE events SET by_id = NULL WHERE by_id = ?', player.id);
     db.run(
-      `UPDATE players SET name = ?, pseudonym = ?, wm_id = NULL, wm_name = NULL, points = 0, streak = 0, last_daily = NULL, gone = 1 WHERE id = ?`,
-      `Former player ${randomId(8)}`, randomId(12), player.id,
+      `UPDATE players SET name = ?, wm_id = NULL, wm_name = NULL, points = 0, streak = 0, last_daily = NULL, gone = 1 WHERE id = ?`,
+      `Former player ${randomId(8)}`, player.id,
     );
   });
 }

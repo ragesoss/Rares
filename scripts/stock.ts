@@ -10,15 +10,17 @@ import { parseArgs } from 'node:util';
 import { CommonsBusy } from '../src/server/commons.ts';
 import type { Context } from '../src/server/context.ts';
 import { openDatabase } from '../src/server/db-node.ts';
-import { ROOT, USER_AGENT } from '../src/server/site.ts';
+import { ROOT, USER_AGENT, checkUserAgent } from '../src/server/site.ts';
 import { DEFAULT_LEVELS, addCards, nextSearch, runSearch } from '../src/server/stock.ts';
 
 const { values } = parseArgs({ options: { level: { type: 'string', default: '400' }, out: { type: 'string' } } });
+checkUserAgent();
 const levels = { ...DEFAULT_LEVELS, fresh: Number(values.level), controls: Math.min(DEFAULT_LEVELS.controls, Number(values.level)) };
 const db = openDatabase(values.out ? ':memory:' : (process.env.DATABASE_PATH ?? `${ROOT}data/rares.db`));
 const ctx: Context = { db, now: Date.now, random: Math.random, demo: false };
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+let failures = 0;
 for (let search = nextSearch(ctx, levels); search; search = nextSearch(ctx, levels)) {
   try {
     const { fetched, accepted } = await runSearch(search, { userAgent: USER_AGENT });
@@ -26,11 +28,14 @@ for (let search = nextSearch(ctx, levels); search; search = nextSearch(ctx, leve
     addCards(ctx, fresh);
     if (values.out && fresh.length > 0) appendFileSync(values.out, fresh.map((card) => `${JSON.stringify(card)}\n`).join(''));
     console.log(`${fresh.length} new of ${fetched} from ${search.vein || (search.theme === 'wild' ? 'anywhere' : search.theme)}`);
+    failures = 0;
     await pause(2_000);
   } catch (error) {
-    if (!(error instanceof CommonsBusy)) throw error;
-    console.log(`Commons is busy. Waiting ${error.retryAfter} seconds.`);
-    await pause(error.retryAfter * 1_000 + 1_000);
+    const busy = error instanceof CommonsBusy;
+    if (!busy && ++failures === 5) throw error;
+    const seconds = busy ? error.retryAfter + 1 : 10 * failures;
+    console.log(`${busy ? 'Commons is busy' : `Can’t reach Commons (${(error as Error).message})`}. Trying again in ${seconds} seconds.`);
+    await pause(seconds * 1_000);
   }
 }
 db.close();

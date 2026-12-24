@@ -36,8 +36,6 @@ const MIGRATIONS: string[] = [
   CREATE TABLE players (
     id           TEXT PRIMARY KEY,
     name         TEXT NOT NULL UNIQUE,
-    -- Stands in for the player in the open data, so votes can't be traced to a public name.
-    pseudonym    TEXT NOT NULL UNIQUE,
     wm_id        TEXT UNIQUE,
     wm_name      TEXT,
     points       INTEGER NOT NULL DEFAULT 0,
@@ -265,7 +263,6 @@ export type CardState = 'pool' | 'out' | 'final' | 'control' | 'daily' | 'crowne
 export interface PlayerRow {
   id: string;
   name: string;
-  pseudonym: string;
   wm_id: string | null;
   wm_name: string | null;
   points: number;

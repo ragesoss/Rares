@@ -1,0 +1,89 @@
+import '@fontsource/shrikhand/latin-400.css';
+import '@fontsource/shrikhand/latin-ext-400.css';
+import '@fontsource-variable/archivo/wdth.css';
+import '../web/styles/base.css';
+import '../web/styles/cards.css';
+import '../web/styles/play.css';
+import '../web/styles/pages.css';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createApp } from '../server/app.ts';
+import type { Context } from '../server/context.ts';
+import { createCrowd } from '../server/crowd.ts';
+import type { Db } from '../server/db.ts';
+import { dayOf } from '../shared/rules.ts';
+import { App } from '../web/App.tsx';
+import { setTransport } from '../web/api.ts';
+import { useHashes } from '../web/router.ts';
+import { loadSqlite, openInBrowser } from './sqlite.ts';
+import { recall, remember } from './storage.ts';
+import { CROWD_SIZE, type PreviewCard, type Snapshot, catchUp, passTime, restore, tastes } from './world.ts';
+
+/** Filled in by the build. */
+declare const __PICTURES__: number;
+
+type Taste = Pick<PreviewCard, 'id' | 'appeal' | 'suit'>;
+
+/** The real server, minus the network. */
+async function openServer() {
+  const [sqlite, saved, world] = await Promise.all([
+    loadSqlite(),
+    recall(),
+    fetch('./world.json').then((response) => response.json() as Promise<{ snapshot: Snapshot; tastes: Taste[] }>),
+  ]);
+  let clock: number | null = null;
+  const contextFor = (db: Db): Context => ({
+    db,
+    now: () => clock ?? Date.now(),
+    random: Math.random,
+    demo: true,
+    image: ({ id }) => ({ thumb: null, original: `./img/${id}.jpg` }),
+  });
+
+  let token = saved?.token;
+  let db: ReturnType<typeof openInBrowser>;
+  try {
+    if (!saved) throw new Error('First visit');
+    db = openInBrowser(sqlite, saved.file);
+  } catch {
+    token = undefined;
+    db = openInBrowser(sqlite);
+    restore(db, world.snapshot, dayOf(Date.now()));
+  }
+  const ctx = contextFor(db);
+  const crowd = await createCrowd(ctx, CROWD_SIZE, tastes(world.tastes));
+  if (token) catchUp(ctx, crowd, saved!.at, (time) => (clock = time));
+
+  const app = createApp({
+    ctx,
+    publicUrl: null,
+    sessions: { read: () => token, write: (_, next) => (token = next), clear: () => (token = undefined) },
+  });
+  let saving: ReturnType<typeof setTimeout> | undefined;
+  const save = () => {
+    clearTimeout(saving);
+    saving = setTimeout(() => void remember({ token, at: Date.now(), file: db.save() }), 400);
+  };
+  // The others keep playing while somebody is looking.
+  setInterval(() => document.visibilityState === 'visible' && passTime(ctx, crowd, 1), 20_000);
+  return {
+    async handle(request: Request, changes: boolean): Promise<Response> {
+      const response = await app.fetch(request);
+      if (changes) {
+        setTimeout(() => passTime(ctx, crowd, 3), 60);
+        save();
+      }
+      return response;
+    },
+  };
+}
+
+const opening = openServer();
+useHashes();
+setTransport(async (path, init) => (await opening).handle(new Request(new URL(path, 'http://rares.local'), init), init.method !== 'GET'));
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App notice={<p className="notice">A preview. The other players are simulated, and with only {__PICTURES__} pictures in the box you’ll see some twice.</p>} />
+  </StrictMode>,
+);

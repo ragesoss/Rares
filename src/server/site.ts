@@ -13,8 +13,12 @@ import { addCards } from './stock.ts';
 
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
-/** Commons asks automated clients to say who they are and how to reach them. */
-export const USER_AGENT = process.env.WIKIMEDIA_USER_AGENT ?? 'Rares/1.0 (https://github.com/ragesoss/Rares)';
+/** Commons asks automated clients to say who they are and how to reach them. Only the operator knows that. */
+export const USER_AGENT = process.env.WIKIMEDIA_USER_AGENT ?? 'Rares/1.0';
+export function checkUserAgent(): void {
+  if (process.env.WIKIMEDIA_USER_AGENT) return;
+  console.warn('Set WIKIMEDIA_USER_AGENT to a name with contact details, such as "Rares/1.0 (https://your.site; you@your.site)". Wikimedia asks for it and may block clients without one.');
+}
 
 /** A fresh checkout has something to play before Commons has been asked for anything. */
 export function loadStarterSet(ctx: Context): void {

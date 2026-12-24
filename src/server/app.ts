@@ -25,8 +25,11 @@ export interface Sessions {
 
 export interface AppOptions {
   ctx: Context;
-  /** The address people use, e.g. https://rares.example. Worked out from each request when absent. */
-  publicUrl?: string;
+  /**
+   * The address people use, e.g. https://rares.example. Worked out from each request when absent.
+   * Null for a copy that lives inside one browser, which hides everything that needs a link.
+   */
+  publicUrl?: string | null;
   adminToken?: string;
   wikimedia?: WikimediaLogin;
   sessions?: Sessions;
@@ -61,7 +64,7 @@ export function createApp(options: AppOptions): Hono {
     }
     return player;
   };
-  const config = (c: Http): Config => ({ demo: ctx.demo, wikimediaLogin: options.wikimedia !== undefined, shareUrl: origin(c) });
+  const config = (c: Http): Config => ({ demo: ctx.demo, wikimediaLogin: options.wikimedia !== undefined, shareUrl: options.publicUrl === null ? null : origin(c) });
   const table = (c: Http, player: PlayerRow): Table => {
     rollOver(ctx);
     const packs = dealTable(ctx, player);

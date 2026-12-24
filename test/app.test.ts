@@ -146,7 +146,7 @@ describe('the gallery', () => {
 });
 
 describe('open data', () => {
-  it('has every duel under a pseudonym', async () => {
+  it('has every duel, and no trace of who chose', async () => {
     const player = await join(world);
     playFor(world, player, [1, 2, 3, 4, 5], 1);
     const response = await start().request('https://rares.test/data/duels.csv');
@@ -154,16 +154,28 @@ describe('open data', () => {
     const text = await response.text();
     expect(text.trim().split('\n')).toHaveLength(5);
     expect(text).toContain('M1,M2,M1');
-    expect(text).not.toContain(player.id);
-    expect(text).not.toContain(player.name);
   });
-  it('leaves simulated players out', async () => {
+  it('gives nothing that ties two packs to the same person', async () => {
+    const player = await join(world);
+    playFor(world, player, [1, 2, 3, 4, 5], 1);
+    playFor(world, player, [6, 7, 8, 9, 10], 6);
+    const read = async (name: string) => (await start().request(`https://rares.test/data/${name}.csv`)).text();
+    const lines = (await read('duels')).trim().split('\n').slice(1).map((line) => line.split(','));
+    expect(lines.map((line) => line[2])).toEqual(['1', '1', '1', '1', '5', '5', '5', '5']);
+    const packs = world.db.all<{ id: string }>('SELECT id FROM packs').map((pack) => pack.id);
+    for (const text of [await read('duels'), await read('cards'), await read('reactions')]) {
+      for (const secret of [player.id, player.name, ...packs]) expect(text).not.toContain(secret);
+    }
+  });
+  it('leaves simulated players out, and a demo has none at all', async () => {
     const bot = await join(world);
     world.db.run('UPDATE players SET simulated = 1 WHERE id = ?', bot.id);
     playFor(world, bot, [1, 2, 3, 4, 5], 1);
     for (const name of ['duels', 'reactions']) {
       expect((await (await start().request(`https://rares.test/data/${name}.csv`)).text()).trim().split('\n')).toHaveLength(1);
     }
+    world.demo = true;
+    expect((await start().request('https://rares.test/data/duels.csv')).status).toBe(404);
   });
   it('lists cards with their record, quoted properly', async () => {
     world.db.run(`UPDATE cards SET title = 'File:A "good", one.jpg' WHERE id = 1`);

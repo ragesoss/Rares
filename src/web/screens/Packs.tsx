@@ -11,7 +11,7 @@ import { Dialog } from '../components/Dialog.tsx';
 import { count, countdown, longDay, plural } from '../format.ts';
 import { useNow, useTitle } from '../hooks.ts';
 import { getPrefs } from '../prefs.ts';
-import { complain, setMe, setTable } from '../store.ts';
+import { complain, loadTable, setMe, setTable } from '../store.ts';
 import { preload } from './Session.tsx';
 
 export function Packs({ table, onOpen }: { table: Table; onOpen: (pack: SealedPack) => void }) {
@@ -46,7 +46,7 @@ export function Packs({ table, onOpen }: { table: Table; onOpen: (pack: SealedPa
       )}
 
       {packs.length === 0 ? (
-        <Problem message="The box is empty for a moment. New pictures are on their way from Commons." onRetry={() => location.reload()} />
+        <Problem message="The box is empty for a moment. New pictures are on their way from Commons." onRetry={loadTable} />
       ) : (
         <>
         <ul className="fan">

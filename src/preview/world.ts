@@ -1,0 +1,127 @@
+/**
+ * A small world for the copy of the game that runs in a browser tab: a hundred-odd pictures and
+ * simulated players. The rules are the real ones; only the supply of pictures is faked.
+ */
+import type { NewCard } from '../server/commons.ts';
+import type { Context } from '../server/context.ts';
+import type { CrowdOptions, createCrowd } from '../server/crowd.ts';
+import { type Db, type SqlValue, transaction } from '../server/db.ts';
+import { REACTIONS, type Reaction, addDays, dayOf, dayStart } from '../shared/rules.ts';
+import { THEMES } from '../shared/themes.ts';
+
+/** A card with a guess at how much people will like it, for the simulated ones to go by. */
+export interface PreviewCard extends NewCard {
+  appeal: number;
+  suit: Reaction | null;
+}
+
+export const CROWD_SIZE = 36;
+
+export function tastes(cards: readonly Pick<PreviewCard, 'id' | 'appeal' | 'suit'>[]): CrowdOptions {
+  const known = new Map(cards.map((card) => [card.id, card]));
+  return {
+    noise: 0.7,
+    appeal: (id) => known.get(id)?.appeal ?? 0,
+    reaction: (id, random) => {
+      const suit = known.get(id)?.suit;
+      return suit && random() < 0.7 ? suit : REACTIONS[Math.floor(random() * REACTIONS.length)]!.id;
+    },
+  };
+}
+
+/** Keep this many cards ready in every theme that the visitor hasn't seen. One pack and a spare. */
+const READY = 6;
+/** Pictures from this many of the visitor's last packs don't come back yet. */
+const RECENT = 6;
+
+/** Pictures that have had their run return as if nobody had ever seen them. What the visitor keeps is theirs for good. */
+export function goRound(ctx: Context): void {
+  const { db } = ctx;
+  const visitor = db.get<{ id: string }>('SELECT id FROM players WHERE simulated = 0 AND gone = 0 ORDER BY created_at DESC LIMIT 1')?.id ?? '';
+  const ready = new Map(
+    db.all<{ theme: string; cards: number }>(
+      `SELECT c.theme, COUNT(*) AS cards FROM cards c WHERE c.state = 'pool' AND c.tier = 0 AND c.held_by IS NULL
+         AND NOT EXISTS (SELECT 1 FROM seen s WHERE s.player_id = ? AND s.card_id = c.id) GROUP BY c.theme`, visitor,
+    ).map((row) => [row.theme, row.cards]),
+  );
+  for (const { id: theme } of THEMES) {
+    const missing = READY - (ready.get(theme) ?? 0);
+    if (missing <= 0) continue;
+    const rested = db.all<{ id: number }>(
+      `SELECT id FROM cards WHERE state = 'out' AND theme = ?
+         AND id NOT IN (SELECT card_id FROM keeps WHERE player_id = ?)
+         AND id NOT IN (
+           SELECT card.value FROM (
+             SELECT cards FROM packs WHERE player_id = ? AND played_at IS NOT NULL ORDER BY played_at DESC LIMIT ${RECENT}
+           ) recent, json_each(recent.cards) card)
+       ORDER BY tier, COALESCE(tier_at, 0), (id * ?) % 1009 LIMIT ?`,
+      theme, visitor, visitor, 1 + Math.floor(ctx.random() * 1_000), missing,
+    );
+    transaction(db, () => rested.forEach(({ id }) => renew(db, id)));
+  }
+}
+
+function renew(db: Db, card: number): void {
+  for (const table of ['keeps', 'climbs', 'seen']) db.run(`DELETE FROM ${table} WHERE card_id = ?`, card);
+  db.run(
+    `UPDATE cards SET state = 'pool', tier = 0, tier_at = NULL, finder_id = NULL, suit = NULL,
+     upsets = 0, mulligans = 0, launch = 0 WHERE id = ?`, card,
+  );
+}
+
+type Crowd = Awaited<ReturnType<typeof createCrowd>>;
+
+/** Other people open packs. */
+export function passTime(ctx: Context, crowd: Crowd, packs: number): void {
+  for (let i = 0; i < packs; i++) {
+    crowd.playOne();
+    goRound(ctx);
+  }
+}
+
+/** Live through the days this copy was closed, the last few of them at least. */
+export function catchUp(ctx: Context, crowd: Crowd, since: number, setClock: (time: number | null) => void): void {
+  const now = Date.now();
+  const today = dayOf(now);
+  const earliest = addDays(today, -3);
+  for (let day = dayOf(since) > earliest ? dayOf(since) : earliest; day < today; day = addDays(day, 1)) {
+    setClock(Math.max(since, dayStart(day) + 20 * 3_600_000));
+    crowd.playDaily(0.5);
+    passTime(ctx, crowd, 12);
+  }
+  setClock(null);
+  crowd.playDaily(0.5);
+  passTime(ctx, crowd, Math.min(12, Math.floor((now - since) / 600_000)));
+}
+
+/** A whole database as plain JSON: table → columns and rows. */
+export interface Snapshot {
+  day: string;
+  tables: Record<string, { columns: string[]; rows: SqlValue[][] }>;
+}
+
+export function dump(db: Db, day: string): Snapshot {
+  const names = db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid`);
+  const tables: Snapshot['tables'] = {};
+  for (const { name } of names) {
+    const rows = db.all<Record<string, SqlValue>>(`SELECT * FROM ${name}`);
+    if (rows[0]) tables[name] = { columns: Object.keys(rows[0]), rows: rows.map((row) => Object.values(row)) };
+  }
+  return { day, tables };
+}
+
+/** Load a snapshot as if it had been taken today. */
+export function restore(db: Db, { day, tables }: Snapshot, today: string): void {
+  const days = Math.round((dayStart(today) - dayStart(day)) / 86_400_000);
+  const moved = (column: string, value: SqlValue): SqlValue => {
+    if (typeof value === 'string' && (column === 'day' || column === 'last_daily')) return addDays(value, days);
+    if (typeof value === 'number' && value > 0 && (column === 'at' || column === 'last_played' || column.endsWith('_at'))) return value + days * 86_400_000;
+    return value;
+  };
+  transaction(db, () => {
+    for (const [table, { columns, rows }] of Object.entries(tables)) {
+      const insert = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`;
+      for (const row of rows) db.run(insert, ...row.map((value, index) => moved(columns[index]!, value)));
+    }
+  });
+}

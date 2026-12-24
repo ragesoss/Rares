@@ -4,7 +4,7 @@ import { isTheme } from '../shared/themes.ts';
 import type { CardStory, GalleryPage, Stats } from '../shared/types.ts';
 import { CARD_COLUMNS, CARD_FROM, type CardWithFinder, loadCards, toCard } from './cards.ts';
 import { type Context, GameError } from './context.ts';
-import type { PlayerRow, SqlValue } from './db.ts';
+import type { CardRow, PlayerRow, SqlValue } from './db.ts';
 
 export interface GalleryQuery {
   /** Only cards nobody on Wikimedia seems to have noticed: no badge, and not used in any article. */
@@ -182,7 +182,7 @@ const csvCell = (value: unknown): string => {
   return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 const csvRow = (values: unknown[]) => `${values.map(csvCell).join(',')}\n`;
-const isoTime = (ms: number | null) => (ms === null ? '' : new Date(ms).toISOString());
+const dayIn = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 interface Export {
   columns: string[];
@@ -191,64 +191,78 @@ interface Export {
 
 const CHUNK = 2_000;
 
-/** Simulated players never reach the exports, not even on a demo instance. */
-export const EXPORTS: Record<string, Export> = {
+interface DuelRow {
+  id: number;
+  day: string | null;
+  round: number;
+  champion: number;
+  challenger: number;
+  winner: number;
+  ms: number;
+  counted: number;
+  at: number;
+}
+
+/**
+ * Nobody appears in these files, not even as a code. Finders are credited by name on card pages, so
+ * any code that stayed the same from pack to pack would tie a public name to everything they chose.
+ */
+const EXPORTS: Record<string, Export> = {
   duels: {
-    columns: ['duel', 'time', 'player', 'round', 'champion', 'challenger', 'winner', 'ms', 'daily', 'shared', 'counted'],
+    columns: ['duel', 'day', 'pack', 'round', 'champion', 'challenger', 'winner', 'ms', 'daily', 'shared', 'counted'],
     page(ctx, after) {
-      const rows = ctx.db.all<Record<string, number | string | null>>(
-        `SELECT d.*, p.pseudonym, k.origin IS NOT NULL AS shared
-         FROM duels d JOIN players p ON p.id = d.player_id JOIN packs k ON k.id = d.pack_id WHERE d.id > ? AND p.simulated = 0 ORDER BY d.id LIMIT ${CHUNK}`, after,
+      const rows = ctx.db.all<DuelRow & { shared: number }>(
+        `SELECT d.*, k.origin IS NOT NULL AS shared FROM duels d JOIN packs k ON k.id = d.pack_id
+         JOIN players p ON p.id = d.player_id WHERE d.id > ? AND p.simulated = 0 ORDER BY d.id LIMIT ${CHUNK}`, after,
       );
       if (rows.length === 0) return null;
       return {
-        last: Number(rows.at(-1)!.id),
+        last: rows.at(-1)!.id,
         rows: rows.map((d) => [
-          d.id, isoTime(Number(d.at)), d.pseudonym, d.round, `M${d.champion}`, `M${d.challenger}`, `M${d.winner}`, d.ms, d.day, d.shared, d.counted,
+          // A pack goes by the number of its first duel. Its real id is in links people send each other.
+          d.id, dayIn(d.at), d.id - d.round + 1, d.round, `M${d.champion}`, `M${d.challenger}`, `M${d.winner}`, d.ms,
+          d.day ? 1 : 0, d.shared, d.counted,
         ]),
       };
     },
   },
   cards: {
-    columns: ['mid', 'file', 'tier', 'reached', 'suit', 'wins', 'losses', 'badge', 'used', 'theme', 'category', 'found_by'],
+    columns: ['mid', 'file', 'tier', 'reached', 'suit', 'wins', 'losses', 'badge', 'used', 'theme', 'category'],
     page(ctx, after) {
-      const rows = ctx.db.all<Record<string, number | string | null>>(
-        `SELECT c.*, f.name AS finder_name,
+      const rows = ctx.db.all<CardRow & { wins: number; losses: number }>(
+        `SELECT c.*,
            (SELECT COUNT(*) FROM duels d WHERE d.winner = c.id AND d.counted = 1) AS wins,
            (SELECT COUNT(*) FROM duels d WHERE (d.champion = c.id OR d.challenger = c.id) AND d.winner != c.id AND d.counted = 1) AS losses
-         FROM cards c LEFT JOIN players f ON f.id = c.finder_id AND f.simulated = 0
-         WHERE c.id > ? AND c.state NOT IN ('pulled', 'daily') AND (c.tier > 0 OR c.state = 'out') ORDER BY c.id LIMIT ${CHUNK}`, after,
+         FROM cards c WHERE c.id > ? AND c.state NOT IN ('pulled', 'daily') AND (c.tier > 0 OR c.state = 'out')
+         ORDER BY c.id LIMIT ${CHUNK}`, after,
       );
       if (rows.length === 0) return null;
       return {
-        last: Number(rows.at(-1)!.id),
+        last: rows.at(-1)!.id,
         rows: rows.map((c) => [
-          `M${c.id}`, c.title, TIERS[Number(c.tier)]?.name, isoTime(c.tier_at as number | null), c.suit, c.wins, c.losses, c.badge, c.used,
-          c.theme, c.vein, c.finder_name,
+          `M${c.id}`, c.title, TIERS[c.tier]?.name, c.tier_at && dayIn(c.tier_at), c.suit, c.wins, c.losses, c.badge, c.used, c.theme, c.vein,
         ]),
       };
     },
   },
   reactions: {
-    columns: ['mid', 'reaction', 'player', 'tier_at_the_time', 'time'],
+    columns: ['mid', 'reaction', 'tier', 'day'],
     page(ctx, after) {
       // Offset paging: this table has no single numeric key, and it is small.
-      const rows = ctx.db.all<Record<string, number | string | null>>(
-        `SELECT k.*, p.pseudonym FROM keeps k JOIN players p ON p.id = k.player_id
+      const rows = ctx.db.all<{ card_id: number; reaction: string; basis: number; at: number }>(
+        `SELECT k.card_id, k.reaction, k.basis, k.at FROM keeps k JOIN players p ON p.id = k.player_id
          WHERE p.simulated = 0 ORDER BY k.at, k.card_id, k.player_id LIMIT ${CHUNK} OFFSET ?`, after,
       );
       if (rows.length === 0) return null;
-      return {
-        last: after + rows.length,
-        rows: rows.map((k) => [`M${k.card_id}`, k.reaction, k.pseudonym, TIERS[Number(k.basis)]?.name, isoTime(Number(k.at))]),
-      };
+      return { last: after + rows.length, rows: rows.map((k) => [`M${k.card_id}`, k.reaction, TIERS[k.basis]?.name, dayIn(k.at)]) };
     },
   },
 };
 
 export function exportCsv(ctx: Context, name: string): ReadableStream<Uint8Array> | null {
   const source = Object.hasOwn(EXPORTS, name) ? EXPORTS[name] : undefined;
-  if (!source) return null;
+  // Simulated picks are nobody's opinion, so a demo has no data to give.
+  if (!source || ctx.demo) return null;
   const encoder = new TextEncoder();
   let after = 0;
   let started = false;

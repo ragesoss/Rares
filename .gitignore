@@ -9,3 +9,4 @@ playwright-report/
 .env.local
 *.log
 .DS_Store
+data/pictures/

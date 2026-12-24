@@ -122,12 +122,10 @@ it('ranks this week separately from all time', async () => {
 it('forgets a player on request but keeps the votes', async () => {
   const { player, token } = await register(world);
   playFor(world, player, [1, 2, 3, 4, 5], 1);
-  const before = reload(world, player);
   forget(world, player);
   expect(await authenticate(world, token)).toBeNull();
   const after = reload(world, player);
   expect(after.name).toMatch(/^Former player/);
-  expect(after.pseudonym).not.toBe(before.pseudonym);
   expect(binder(world, player.id)).toEqual([]);
   expect(card(world, 1)).toMatchObject({ tier: 1, finder_id: null });
   expect(world.db.all('SELECT 1 FROM duels')).toHaveLength(4);

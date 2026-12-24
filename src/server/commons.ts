@@ -310,7 +310,7 @@ function thumbTemplate(thumb: string | undefined, original: string): string | nu
 export function isText(title: string, categories: string[]): boolean {
   return (
     /\(page \d+\)|\(\d+ of \d+\)|\bpage \d+ of \d+|\b(pg|page|pagina|folio|fol|seite|p\.) ?\d{1,4}\b|bpt6k|_?djvu|\(IA \w+|\bpdf\b/i.test(title) ||
-    /\b(newspaper|gazette|zeitung|courant|census|passport|birth certificate|marriage|death certificate|telegram|invoice|receipt|letter (from|to)|minutes of|transcript|sanborn|mapillary)\b/i.test(title) ||
+    /\b(newspaper|gazette|zeitung|courant|census|passport|birth certificate|marriage|death certificate|telegram|invoice|receipt|letter (from|to)|minutes of|transcript|sanborn|mapillary|mapa mtn\d+)\b/i.test(title) ||
     categories.some((category) =>
       /^(scans? |scanned )|\b(newspapers?|documents|letters|correspondence|census|title pages|book pages|text|texts|typescripts|passports|certificates|signatures|autographs|logos|screenshots|diagrams|charts|flowcharts|qr codes|plaques|gravestones|headstones|tombstones|information boards|text logos|bookplates|index(es| cards)|account books|sheet music(?! covers)|sanborn|mapillary|360° panoramas)\b/i.test(category),
     )

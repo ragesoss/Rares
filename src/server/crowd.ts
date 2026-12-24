@@ -8,7 +8,7 @@ import { parseIds } from './cards.ts';
 import type { Context } from './context.ts';
 import { playDaily, rollOver } from './daily.ts';
 import type { PlayerRow } from './db.ts';
-import { dealTable, playPack } from './packs.ts';
+import { dealTable, discard, playPack } from './packs.ts';
 import { playerById, register } from './players.ts';
 
 export interface CrowdOptions {
@@ -23,11 +23,10 @@ export interface CrowdOptions {
 }
 
 export async function createCrowd(ctx: Context, size: number, options: CrowdOptions) {
-  const bots: { id: string; careless: boolean }[] = [];
-  for (let i = 0; i < size; i++) {
-    const { player } = await register(ctx, { simulated: true });
-    bots.push({ id: player.id, careless: ctx.random() < (options.careless ?? 0) });
-  }
+  // Bots from an earlier visit pick up where they left off.
+  const ids = ctx.db.all<{ id: string }>('SELECT id FROM players WHERE simulated = 1 ORDER BY rowid LIMIT ?', size).map((row) => row.id);
+  while (ids.length < size) ids.push((await register(ctx, { simulated: true })).player.id);
+  const bots = ids.map((id) => ({ id, careless: ctx.random() < (options.careless ?? 0) }));
   const noise = options.noise ?? 0.8;
   const react = options.reaction ?? ((_: number, random: () => number) => REACTIONS[Math.floor(random() * REACTIONS.length)]!.id);
 
@@ -52,6 +51,8 @@ export async function createCrowd(ctx: Context, size: number, options: CrowdOpti
       const table = dealTable(ctx, player);
       const pack = table[Math.floor(ctx.random() * table.length)];
       if (!pack) return false;
+      // Bots leave nothing lying around: in a small box every card is needed.
+      for (const other of table) if (other !== pack) discard(ctx, other.id);
       const { choices, kept } = choose(bot, pack.cards.map((card) => card.id));
       const toss = !bot.careless && options.appeal(kept) < -0.6 && ctx.random() < 0.7;
       // Bots don't wait around, so tell the engine they did.

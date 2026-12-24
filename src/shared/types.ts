@@ -62,7 +62,8 @@ export interface Me extends PlayerRef {
 export interface Config {
   demo: boolean;
   wikimediaLogin: boolean;
-  shareUrl: string;
+  /** Where links to the game point. Null when this copy has no address anyone else could open. */
+  shareUrl: string | null;
 }
 
 export interface Table {

@@ -244,7 +244,7 @@ function Screen({ path, table, turn, onOpen, onDaily, onFriend }: {
     case 'card':
       return <CardPage id={Number(id)} />;
     case 'about':
-      return <About demo={table.config.demo} />;
+      return <About config={table.config} />;
     case 'review':
       return <Review />;
     default:

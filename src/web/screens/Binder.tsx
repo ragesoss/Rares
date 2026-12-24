@@ -8,8 +8,7 @@ import { CHECKLIST_SIZE, Checklist, checked } from '../components/Checklist.tsx'
 import { Dialog } from '../components/Dialog.tsx';
 import { copyText, plural } from '../format.ts';
 import { useLoad, useTitle } from '../hooks.ts';
-import { setPrefs } from '../prefs.ts';
-import { complain, loadTable, setMe, toast } from '../store.ts';
+import { complain, loadTable, setMe, startOver, toast } from '../store.ts';
 
 const SLOTS = 5;
 
@@ -130,11 +129,11 @@ function Account({ table }: { table: Table }) {
       <p>
         {me.wikimedia
           ? <>Signed in as <strong>{me.wikimedia}</strong> on Wikimedia. Your binder follows you anywhere you sign in.</>
-          : 'Your binder lives in this browser. Link another device, or sign in, so you can’t lose it.'}
+          : config.shareUrl ? 'Your binder lives in this browser. Link another device, or sign in, so you can’t lose it.' : 'Your binder lives in this browser.'}
       </p>
       <div className="buttons">
         {!me.wikimedia && config.wikimediaLogin && <a className="button" href="/auth/wikimedia">Sign in with Wikimedia</a>}
-        <button type="button" className="button" onClick={act(async () => setLink((await api.link()).url))}>Link another device</button>
+        {config.shareUrl && <button type="button" className="button" onClick={act(async () => setLink((await api.link()).url))}>Link another device</button>}
         {!me.wikimedia && <button type="button" className="button" onClick={act(async () => setMe(await api.rename()))}>Give me another name</button>}
         {me.wikimedia && (
           <button type="button" className="button" onClick={act(async () => { await api.signOut(); await loadTable(); })}>Sign out</button>
@@ -152,7 +151,7 @@ function Account({ table }: { table: Table }) {
       {forgetting && (
         <Dialog title="Delete everything about you?" onClose={() => setForgetting(false)}>
           <p>This erases your name, your binder, your points and your sign-in. It can’t be undone. The choices you made stay in the open data, with nothing to show they were yours.</p>
-          <button type="button" className="button button-danger" onClick={act(async () => { await api.forget(); setPrefs({ opened: 0 }); location.href = '/'; })}>Delete it all</button>
+          <button type="button" className="button button-danger" onClick={act(async () => { await api.forget(); await startOver(); })}>Delete it all</button>
         </Dialog>
       )}
     </section>

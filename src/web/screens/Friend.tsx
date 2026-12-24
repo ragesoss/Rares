@@ -9,7 +9,7 @@ import { useLoad, useTitle } from '../hooks.ts';
 import { passOn } from '../share.ts';
 
 /** Where a passed-on pack lands: sealed at first, then who kept what. */
-export function Friend({ id, me, shareUrl, onPlay }: { id: string; me: string; shareUrl: string; onPlay: (shared: FriendPack) => void }) {
+export function Friend({ id, me, shareUrl, onPlay }: { id: string; me: string; shareUrl: string | null; onPlay: (shared: FriendPack) => void }) {
   useTitle('Which one would you keep?');
   const { data, problem, retry } = useLoad(() => api.shared(id), [id]);
   if (problem) return <main className="page"><Problem message={problem} onRetry={retry} /></main>;

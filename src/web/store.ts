@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import type { Me, SealedPack, Table } from '../shared/types.ts';
 import { ApiError, api } from './api.ts';
+import { setPrefs } from './prefs.ts';
+import { navigate } from './router.ts';
 
 export interface State {
   table: Table | null;
@@ -49,6 +51,14 @@ export async function loadTable(): Promise<void> {
   } catch (error) {
     set({ problem: messageOf(error) });
   }
+}
+
+/** After somebody has erased themselves: they are new here, and so is everything they see. */
+export async function startOver(): Promise<void> {
+  setPrefs({ opened: 0 });
+  set({ table: null, problem: null });
+  navigate('/');
+  await loadTable();
 }
 
 /** Packs go stale and cards climb while a tab sits in the background. */

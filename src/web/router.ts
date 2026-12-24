@@ -22,7 +22,13 @@ export function currentPath(): string {
 export const hrefFor = (path: string): string => (mode === 'path' ? path : toHash(path));
 
 /** An open pack has a history entry of its own, so the back button puts it down. */
-export const openPack = (): void => history.pushState({ playing: true }, '', location.href);
+export function openPack(): void {
+  try {
+    history.pushState({ playing: true }, '', location.href);
+  } catch {
+    // Some embedded pages may not touch their history. A pack still has its own way out.
+  }
+}
 export const isPlaying = (): boolean => (history.state as { playing?: boolean } | null)?.playing === true;
 
 export function navigate(path: string, options: { replace?: boolean } = {}): void {
@@ -31,7 +37,11 @@ export function navigate(path: string, options: { replace?: boolean } = {}): voi
     return;
   }
   // Leaving from inside a pack takes over its entry, so going back lands on the page before it.
-  history[options.replace || isPlaying() ? 'replaceState' : 'pushState'](null, '', hrefFor(path));
+  const replace = options.replace || isPlaying();
+  const href = hrefFor(path);
+  if (mode === 'path') history[replace ? 'replaceState' : 'pushState'](null, '', href);
+  else if (replace) location.replace(href);
+  else location.hash = href;
   notify();
   scrollTo(0, 0);
 }

@@ -1,18 +1,19 @@
 import { REACTIONS, TIERS } from '../../shared/rules.ts';
+import type { Config } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { Suit, TierBadge } from '../art/Marks.tsx';
 import { Link } from '../components/Bits.tsx';
 import { count } from '../format.ts';
 import { useLoad, useTitle } from '../hooks.ts';
 
-export function About({ demo }: { demo: boolean }) {
+export function About({ config }: { config: Config }) {
   useTitle('About');
   const { data: stats } = useLoad(() => api.stats(), []);
   return (
     <main className="page about">
       <h1>Somebody took this picture. Has anybody looked at it?</h1>
       <p className="lead">Wikimedia Commons holds more than 150 million free files. About one in 7,000 has ever been voted a Featured Picture. Rares is a game for finding the good ones among the rest.</p>
-      {demo && <p className="demo-note">This is a demo. The other players are simulated, and nothing here is counted as real curation data.</p>}
+      {config.demo && <p className="demo-note">This is a demo. The other players are simulated, and nothing here is counted as real curation data.</p>}
       {stats && (
         <dl className="numbers">
           <div><dt>Pictures looked at</dt><dd>{count(stats.looked)}</dd></div>
@@ -56,13 +57,15 @@ export function About({ demo }: { demo: boolean }) {
 
       <section id="data">
         <h2>The data</h2>
-        <p>Every choice made here is open data, dedicated to the public domain under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>. Files are identified by their Commons M-number, so the data joins up with structured data on Commons and Wikidata. Players appear only as random codes.</p>
-        <ul className="downloads">
-          <li><a href="/data/cards.csv">cards.csv</a><span>Every picture that has been played: tier, suit, wins, losses, awards and use</span></li>
-          <li><a href="/data/duels.csv">duels.csv</a><span>Every head-to-head: both pictures, the winner and how long it took to decide</span></li>
-          <li><a href="/data/reactions.csv">reactions.csv</a><span>Every time someone called a picture beautiful, strange, funny, moving or fascinating</span></li>
-        </ul>
-        <p>If you curate on Commons, start with the <Link to="/gallery">hidden gems</Link>: pictures people keep choosing that have no award and appear in no article. There’s also <a href="/daily.xml">a feed of each day’s winner</a>.</p>
+        <p>Every choice made here is open data, dedicated to the public domain under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>. Files are identified by their Commons M-number, so the data joins up with structured data on Commons and Wikidata. Nothing in it says who made a choice, or that two choices were made by the same person.</p>
+        {config.shareUrl && !config.demo && (
+          <ul className="downloads">
+            <li><a href="/data/cards.csv">cards.csv</a><span>Every picture that has been played: tier, suit, wins, losses, awards and use</span></li>
+            <li><a href="/data/duels.csv">duels.csv</a><span>Every head-to-head: both pictures, the winner and how long it took to decide</span></li>
+            <li><a href="/data/reactions.csv">reactions.csv</a><span>Every time someone called a picture beautiful, strange, funny, moving or fascinating</span></li>
+          </ul>
+        )}
+        <p>If you curate on Commons, start with the <Link to="/gallery">hidden gems</Link>: pictures people keep choosing that have no award and appear in no article.{config.shareUrl && <> There’s also <a href="/daily.xml">a feed of each day’s winner</a>.</>}</p>
       </section>
 
       <section>
