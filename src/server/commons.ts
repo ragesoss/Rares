@@ -2,6 +2,7 @@
  * Talking to Wikimedia Commons: which files to ask for, how to read what comes back,
  * and which files have no business in a game.
  */
+import { type ImageSource, imageUrl } from '../shared/rules.ts';
 import type { Badge } from '../shared/types.ts';
 import type { ThemeId } from '../shared/themes.ts';
 
@@ -122,6 +123,21 @@ export async function fetchBatch(query: string, options: FetchOptions): Promise<
   // filters rely on. Leave them for another day.
   const cut = body.continue?.clcontinue ? Number(body.continue.clcontinue.split('|')[0]) : Infinity;
   return pages.filter((page) => page.pageid < cut);
+}
+
+/**
+ * Has a picture's file been deleted or moved since we wrote it down? Only a clear "not found" counts:
+ * when a picture won't load for a player, the trouble is usually at their end.
+ */
+export async function isGone(card: ImageSource, options: FetchOptions): Promise<boolean> {
+  try {
+    const { status } = await (options.fetch ?? fetch)(imageUrl(card, 330), {
+      method: 'HEAD', headers: { 'User-Agent': options.userAgent }, signal: AbortSignal.timeout(8_000),
+    });
+    return status === 404 || status === 410;
+  } catch {
+    return false;
+  }
 }
 
 export type Rejection =

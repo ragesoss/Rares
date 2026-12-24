@@ -4,6 +4,7 @@ import { isTheme } from '../shared/themes.ts';
 import type { CardStory, GalleryPage, Stats } from '../shared/types.ts';
 import { CARD_COLUMNS, CARD_FROM, type CardWithFinder, loadCards, toCard } from './cards.ts';
 import { type Context, GameError } from './context.ts';
+import { replaceInDaily } from './daily.ts';
 import type { CardRow, PlayerRow, SqlValue } from './db.ts';
 
 export interface GalleryQuery {
@@ -116,14 +117,11 @@ export function stats(ctx: Context): Stats {
 
 // ── Reports ─────────────────────────────────────────────────────────────────
 
-export const REPORT_REASONS = ['sensitive', 'person', 'scan', 'broken'] as const;
+export const REPORT_REASONS = ['sensitive', 'person', 'scan'] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 const DAILY_REPORT_LIMIT = 25;
 
-/**
- * One report takes a card out of play at once; a person can put it back later. Cards a reviewer has
- * already cleared, and files that merely failed to load, need three.
- */
+/** One report takes a card out of play at once; a person can put it back later. After that it takes three. */
 export function report(ctx: Context, player: PlayerRow, cardId: number, reason: ReportReason): { pulled: boolean } {
   const { db } = ctx;
   const card = loadCards(ctx, [cardId])[0];
@@ -137,10 +135,16 @@ export function report(ctx: Context, player: PlayerRow, cardId: number, reason: 
   );
   db.run('INSERT OR IGNORE INTO seen (player_id, card_id) VALUES (?, ?)', player.id, cardId);
   const { open } = db.get<{ open: number }>('SELECT COUNT(*) AS open FROM reports WHERE card_id = ? AND resolved = 0', cardId)!;
-  const needed = card.cleared || reason === 'broken' ? 3 : 1;
+  const needed = card.cleared ? 3 : 1;
   if (open < needed || card.state === 'pulled') return { pulled: card.state === 'pulled' };
-  db.run(`UPDATE cards SET state = 'pulled', held_by = NULL WHERE id = ?`, cardId);
+  pull(ctx, cardId);
   return { pulled: true };
+}
+
+/** Out of play, and out of today's Daily Five if it was in there. */
+export function pull(ctx: Context, cardId: number): void {
+  ctx.db.run(`UPDATE cards SET state = 'pulled', held_by = NULL WHERE id = ?`, cardId);
+  replaceInDaily(ctx, cardId);
 }
 
 export interface ReviewItem {
@@ -170,7 +174,7 @@ export function resolveReport(ctx: Context, cardId: number, verdict: 'restore' |
       : card.badge === 'featured' && card.tier === 0 ? 'control' : 'pool';
     ctx.db.run('UPDATE cards SET state = ?, cleared = 1 WHERE id = ?', state, cardId);
   } else {
-    ctx.db.run(`UPDATE cards SET state = 'pulled', held_by = NULL WHERE id = ?`, cardId);
+    pull(ctx, cardId);
   }
   ctx.db.run('UPDATE reports SET resolved = 1 WHERE card_id = ?', cardId);
 }

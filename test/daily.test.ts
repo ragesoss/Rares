@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { crowned, dailyResult, dailyState, playDaily, rollOver } from '../src/server/daily.ts';
+import { report } from '../src/server/gallery.ts';
 import { feed, me } from '../src/server/players.ts';
 import { addCards } from '../src/server/stock.ts';
 import type { PlayerRow } from '../src/server/db.ts';
@@ -53,6 +54,57 @@ it('says how many others agreed with each choice', async () => {
   const last = mine!.duels.find((duel) => duel.loser === cards.at(-1) || duel.winner === cards.at(-1))!;
   expect(last.agree).not.toBeNull();
   expect(mine!.duels.every((duel) => duel.agree === null || (duel.agree >= 0 && duel.agree <= 1))).toBe(true);
+});
+
+describe('a picture pulled during the day', () => {
+  const cardsToday = () => JSON.parse(rollOver(world)!.cards) as number[];
+  const pull = async (id: number) => report(world, await join(world), id, 'sensitive');
+
+  it('is replaced, and the other votes stand', async () => {
+    const [early, late] = [await join(world), await join(world)];
+    vote(early, 3);
+    const before = cardsToday();
+    await pull(1);
+    const after = cardsToday();
+    expect(after).toHaveLength(5);
+    expect(after).not.toContain(1);
+    expect(before.map((id, index) => (id === 1 ? after[index] : id))).toEqual(after);
+    expect(new Set(after).size).toBe(5);
+    vote(late, 3);
+    expect(dailyResult(world, late, today())).toMatchObject({ plays: 2, mine: { kept: 3 } });
+    expect(dailyResult(world, late, today()).cards.map((entry) => entry.card.id)).not.toContain(1);
+  });
+
+  it('never wins, and gives its substitute back when nobody does', async () => {
+    const voters = [await join(world), await join(world), await join(world)];
+    voters.forEach((voter) => vote(voter, 1));
+    await pull(1);
+    const substitute = cardsToday().find((id) => id > 5)!;
+    expect(card(world, substitute).state).toBe('daily');
+    expect(dailyResult(world, voters[0]!, today()).mine!.kept).toBe(1);
+    world.advance(DAY);
+    rollOver(world);
+    expect(card(world, 1).state).toBe('pulled');
+    expect(crowned(world, 5).map((entry) => entry.card.id)).not.toContain(1);
+  });
+
+  it('sends anyone halfway through it back to the new five', async () => {
+    const player = await join(world);
+    const cards = dailyState(world, player).pack!.cards.map((entry) => entry.id);
+    await pull(2);
+    const play = { choices: choicesFor(cards, 2), ms: [1, 1, 1, 1], reaction: 'moving' as const, cards };
+    expect(() => playDaily(world, reload(world, player), today(), play)).toThrow(/has changed/);
+    const fresh = dailyState(world, player).pack!.cards.map((entry) => entry.id);
+    expect(playDaily(world, reload(world, player), today(), { ...play, choices: choicesFor(fresh, 4), cards: fresh }).mine!.kept).toBe(4);
+  });
+
+  it('closes the pack for the day when there is nothing to put in', async () => {
+    const player = await join(world);
+    rollOver(world);
+    world.db.run(`UPDATE cards SET state = 'out' WHERE state = 'pool'`);
+    await pull(2);
+    expect(dailyState(world, player)).toMatchObject({ pack: null, result: null });
+  });
 });
 
 describe('closing', () => {

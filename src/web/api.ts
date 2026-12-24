@@ -53,7 +53,7 @@ export interface GalleryFilter {
   sort?: 'new';
 }
 
-export type ReportReason = 'sensitive' | 'person' | 'scan' | 'broken';
+export type ReportReason = 'sensitive' | 'person' | 'scan';
 export interface ReviewItem {
   card: CardStory['card'];
   reasons: string[];
@@ -67,10 +67,12 @@ export const api = {
   shared: (pack: string) => get<FriendPack>(`/api/shared/${encodeURIComponent(pack)}`),
   playShared: (pack: string, body: PlayBody) => post<Reveal>(`/api/shared/${encodeURIComponent(pack)}`, body),
   report: (card: number, reason: ReportReason, pack?: string) => post<{ pulled: boolean; table: Table }>('/api/reports', { card, reason, pack }),
+  /** It wouldn't load here. The server finds out whether it still exists. */
+  broken: (card: number, pack?: string) => post<{ pulled: boolean; table: Table }>('/api/reports', { card, reason: 'broken', pack }),
   daily: () => get<DailyState>('/api/daily'),
   dailyOn: (day: string) => get<DailyResult>(`/api/daily/${day}`),
   dailies: () => get<CrownedDay[]>('/api/dailies'),
-  playDaily: (day: string, body: PlayBody) => post<DailyResult>(`/api/daily/${day}`, body),
+  playDaily: (day: string, body: PlayBody & { cards: number[] }) => post<DailyResult>(`/api/daily/${day}`, body),
   me: () => get<Me>('/api/me'),
   feed: () => get<FeedEvent[]>('/api/feed'),
   binder: () => get<BinderCard[]>('/api/binder'),

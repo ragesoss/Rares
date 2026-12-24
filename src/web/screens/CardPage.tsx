@@ -41,7 +41,8 @@ function Story({ story }: { story: CardStory }) {
       </div>
       <div className="card-page-text">
         <div className="card-page-marks">
-          <TierBadge tier={card.tier} big />
+          {/* A Featured Picture was never on the ladder, so "Common" would be a strange thing to call it. */}
+          {(card.tier > 0 || card.badge !== 'featured') && <TierBadge tier={card.tier} big />}
           {card.suit && <span className="suit-tag" data-suit={card.suit}><Suit id={card.suit} size={16} /> {REACTIONS.find((reaction) => reaction.id === card.suit)!.name}</span>}
           {card.badge && <span className="seal">{card.badge[0]!.toUpperCase() + card.badge.slice(1)} Picture on Commons</span>}
         </div>
@@ -49,6 +50,7 @@ function Story({ story }: { story: CardStory }) {
 
         <section>
           <h2>How it got here</h2>
+          {card.tier === 0 && card.badge === 'featured' && <p>We hid it in a pack as a ringer, to see who’d notice. Ringers don’t climb.</p>}
           <ol className="ladder">
             {story.climbs.map((step, index) => (
               <li key={index} data-tier={step.tier}>

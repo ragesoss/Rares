@@ -45,10 +45,12 @@ export function rollOver(ctx: Context): DailyRow | null {
   });
 }
 
-function open(ctx: Context, day: string): DailyRow | null {
+type Candidate = Pick<CardRow, 'id' | 'theme' | 'author' | 'state'>;
+
+/** Fill a set up to five, keeping the cards as different from each other as possible. */
+function fill(ctx: Context, chosen: Candidate[]): Candidate[] {
   const { db } = ctx;
-  const chosen: Pick<CardRow, 'id' | 'theme' | 'author' | 'state'>[] = [];
-  const add = (rows: typeof chosen) => {
+  const add = (rows: Candidate[]) => {
     // First pass keeps the five as different as possible, second fills any gaps.
     for (const strict of [true, false]) {
       for (const row of rows) {
@@ -77,12 +79,37 @@ function open(ctx: Context, day: string): DailyRow | null {
       floor, 1 + Math.floor(ctx.random() * 999_983),
     ));
   }
-  if (chosen.length < PACK_SIZE) return null;
+  return chosen;
+}
 
+function open(ctx: Context, day: string): DailyRow | null {
+  const { db } = ctx;
+  const chosen = fill(ctx, []);
+  if (chosen.length < PACK_SIZE) return null;
   const was = Object.fromEntries(chosen.map((card) => [card.id, card.state]));
   db.run('INSERT INTO dailies (day, cards, was) VALUES (?, ?, ?)', day, JSON.stringify(chosen.map((card) => card.id)), JSON.stringify(was));
   for (const card of chosen) db.run(`UPDATE cards SET state = 'daily' WHERE id = ?`, card.id);
   return db.get<DailyRow>('SELECT * FROM dailies WHERE day = ?', day)!;
+}
+
+/** A picture in today's five was pulled from play. Another takes its place; votes for the other four stand. */
+export function replaceInDaily(ctx: Context, cardId: number): void {
+  const { db } = ctx;
+  const row = rollOver(ctx);
+  const ids = row ? parseIds(row.cards) : [];
+  if (!row || !ids.includes(cardId)) return;
+  transaction(db, () => {
+    const others = loadCards(ctx, ids.filter((id) => id !== cardId));
+    const substitute = fill(ctx, [...others])[others.length];
+    // With nothing left to put in, the day has no pack: dailyState won't show one with a pulled picture.
+    if (!substitute) return;
+    const { [cardId]: _, ...was } = JSON.parse(row.was) as Record<string, CardState>;
+    db.run(
+      'UPDATE dailies SET cards = ?, was = ? WHERE day = ?',
+      JSON.stringify(ids.map((id) => (id === cardId ? substitute.id : id))), JSON.stringify({ ...was, [substitute.id]: substitute.state }), row.day,
+    );
+    db.run(`UPDATE cards SET state = 'daily' WHERE id = ?`, substitute.id);
+  });
 }
 
 /** Votes for a card by the person who found it are recorded but never decide anything. */
@@ -132,12 +159,13 @@ export function dailyState(ctx: Context, player: PlayerRow): DailyState {
   const row = rollOver(ctx);
   const day = dayOf(ctx.now());
   const played = row !== null && playOf(ctx, player.id, day) !== undefined;
+  const cards = row ? loadCards(ctx, parseIds(row.cards)).filter((card) => card.state !== 'pulled') : [];
   return {
     day,
     closesAt: dayStart(addDays(day, 1)),
     pack:
-      row && !played
-        ? { id: `daily-${day}`, theme: 'wild', cards: loadCards(ctx, parseIds(row.cards)).map((card) => toBlind(ctx, card)) }
+      cards.length === PACK_SIZE && !played
+        ? { id: `daily-${day}`, theme: 'wild', cards: cards.map((card) => toBlind(ctx, card)) }
         : null,
     result: played ? dailyResult(ctx, player, day) : null,
     yesterday: crowned(ctx, 1)[0] ?? null,
@@ -147,14 +175,23 @@ export function dailyState(ctx: Context, player: PlayerRow): DailyState {
 const playOf = (ctx: Context, playerId: string, day: string) =>
   ctx.db.get<PackRow>('SELECT * FROM packs WHERE day = ? AND player_id = ?', day, playerId);
 
-export function playDaily(
-  ctx: Context, player: PlayerRow, day: string, play: { choices: Choice[]; ms: number[]; reaction: Reaction },
-): DailyResult {
+export interface DailyPlay {
+  choices: Choice[];
+  ms: number[];
+  reaction: Reaction;
+  /** The five as the player saw them, in case one was replaced in the meantime. */
+  cards?: number[];
+}
+
+export function playDaily(ctx: Context, player: PlayerRow, day: string, play: DailyPlay): DailyResult {
   return transaction(ctx.db, () => {
     const row = rollOver(ctx);
     if (!row || day !== row.day) throw new GameError(409, 'closed', 'That Daily Five has closed. Today has a new one.');
     if (playOf(ctx, player.id, day)) throw new GameError(409, 'played', 'You already played today.');
     const ids = parseIds(row.cards);
+    if (play.cards && play.cards.join() !== ids.join()) {
+      throw new GameError(409, 'changed', 'One of those pictures was just pulled from play, so today’s five has changed. Have another go.');
+    }
     const { duels, kept } = replay(ids, play.choices);
     const packId = randomId(16);
     const now = ctx.now();
@@ -200,7 +237,7 @@ export function dailyResult(ctx: Context, player: PlayerRow | null, day: string)
     day,
     closed: row.closed === 1,
     plays,
-    cards: loadCards(ctx, ids).map((card) => ({
+    cards: loadCards(ctx, ids).filter((card) => card.state !== 'pulled').map((card) => ({
       card: toCard(ctx, card),
       keeps: keeps.get(card.id) ?? 0,
       share: plays === 0 ? 0 : (keeps.get(card.id) ?? 0) / plays,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CommonsBusy, type CommonsPage, type NewCard, authorName, cardName, fetchBatch, isText, plain, readableDate, toNewCard, yearOf,
+  CommonsBusy, type CommonsPage, type NewCard, authorName, cardName, fetchBatch, isGone, isText, plain, readableDate, toNewCard, yearOf,
 } from '../src/server/commons.ts';
 import { DEFAULT_LEVELS, addCards, nextSearch, runSearch, veinSearch } from '../src/server/stock.ts';
 import { THEMES } from '../src/shared/themes.ts';
@@ -193,5 +193,12 @@ describe('restocking', () => {
     await expect(
       fetchBatch('x', { userAgent: 'test', fetch: answer({}, { status: 429, headers: { 'retry-after': '42' } }) }),
     ).rejects.toMatchObject({ retryAfter: 42 } satisfies Partial<CommonsBusy>);
+  });
+  it('believes a file is gone only when Commons says so', async () => {
+    const source = { original: 'https://upload.wikimedia.org/x.jpg', thumb: null, width: 3000 };
+    const ask = (status: number) => isGone(source, { userAgent: 'test', fetch: answer(null, { status }) });
+    expect(await Promise.all([404, 410, 200, 429, 500].map(ask))).toEqual([true, true, false, false, false]);
+    const offline = (async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
+    expect(await isGone(source, { userAgent: 'test', fetch: offline })).toBe(false);
   });
 });

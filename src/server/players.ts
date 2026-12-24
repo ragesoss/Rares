@@ -105,7 +105,9 @@ export function feed(ctx: Context, player: PlayerRow): FeedEvent[] {
        WHERE e.player_id = ? AND e.seen = 0 ORDER BY e.tier DESC, e.id DESC LIMIT 30`, player.id,
     );
     ctx.db.run('UPDATE events SET seen = 1 WHERE player_id = ? AND seen = 0', player.id);
-    const cards = new Map(loadCards(ctx, events.map((event) => event.card_id)).map((row) => [row.id, toCard(ctx, row)]));
+    const cards = new Map(
+      loadCards(ctx, events.map((event) => event.card_id)).filter((row) => row.state !== 'pulled').map((row) => [row.id, toCard(ctx, row)]),
+    );
     return events.flatMap((event) => {
       const card = cards.get(event.card_id);
       if (!card) return [];

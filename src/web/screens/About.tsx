@@ -57,7 +57,7 @@ export function About({ config }: { config: Config }) {
 
       <section id="data">
         <h2>The data</h2>
-        <p>Every choice made here is open data, dedicated to the public domain under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>. Files are identified by their Commons M-number, so the data joins up with structured data on Commons and Wikidata. Nothing in it says who made a choice, or that two choices were made by the same person.</p>
+        <p>{config.demo ? 'In the real game, every choice is' : 'Every choice made here is'} open data, dedicated to the public domain under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>. Files are identified by their Commons M-number, so the data joins up with structured data on Commons and Wikidata. Nothing in it says who made a choice, or that two choices were made by the same person.</p>
         {config.shareUrl && !config.demo && (
           <ul className="downloads">
             <li><a href="/data/cards.csv">cards.csv</a><span>Every picture that has been played: tier, suit, wins, losses, awards and use</span></li>
@@ -70,8 +70,14 @@ export function About({ config }: { config: Config }) {
 
       <section>
         <h2>What we keep about you</h2>
-        <p>One cookie, a made-up name and your choices. No email, no tracking, no ads, and your network address is never saved. You can delete everything about you at the bottom of <Link to="/binder">your binder</Link>.</p>
-        <p>Pictures load straight from Wikimedia’s servers, under <a href="https://foundation.wikimedia.org/wiki/Policy:Privacy_policy">their privacy policy</a>.</p>
+        {config.shareUrl ? (
+          <>
+            <p>One cookie, a made-up name and your choices. No email, no tracking, no ads, and your network address is never saved. You can delete everything about you at the bottom of <Link to="/binder">your binder</Link>.</p>
+            <p>Pictures load straight from Wikimedia’s servers, under <a href="https://foundation.wikimedia.org/wiki/Policy:Privacy_policy">their privacy policy</a>.</p>
+          </>
+        ) : (
+          <p>Nothing. This preview runs entirely in your browser. Your binder is saved there and sent nowhere, and you can delete it at the bottom of <Link to="/binder">the binder page</Link>.</p>
+        )}
       </section>
 
       <section>

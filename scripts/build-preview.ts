@@ -47,7 +47,7 @@ while (dayOf(clock) < today) {
   for (let pack = 0; pack < 24; pack++) {
     crowd.playOne();
     // With so few pictures, a card that lost still deserves another go. Otherwise nothing gets far.
-    ctx.db.run(`UPDATE cards SET state = 'pool' WHERE state = 'out' AND tier > 0`);
+    ctx.db.run(`UPDATE cards SET state = 'pool' WHERE state = 'out' AND tier BETWEEN 1 AND 3`);
     goRound(ctx);
     clock += 1_500_000;
   }

@@ -41,7 +41,7 @@ export function metaFor(ctx: Context, path: string): PageMeta {
   const player = /^\/p\/(\w+)$/.exec(path);
   if (player) {
     const row = playerById(ctx, player[1]!);
-    if (row) return { ...HOME, title: `${row.name} on Rares`, description: 'A binder of pictures worth keeping, dug out of Wikimedia Commons.', path };
+    if (row && !row.gone) return { ...HOME, title: `${row.name} on Rares`, description: 'A binder of pictures worth keeping, dug out of Wikimedia Commons.', path };
   }
   if (path.startsWith('/pack/')) {
     return { ...HOME, title: 'Which one would you keep?', description: 'A friend opened this pack of five pictures and kept one. Open the same pack and see if you agree.', path };

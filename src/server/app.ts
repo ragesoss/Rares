@@ -3,10 +3,11 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { secureHeaders } from 'hono/secure-headers';
 import { PACK_SIZE, isChoiceList, isReaction } from '../shared/rules.ts';
 import type { Config, Table } from '../shared/types.ts';
+import { loadCards } from './cards.ts';
 import { type Context, GameError } from './context.ts';
 import { crowned, dailyResult, dailyState, playDaily, rollOver } from './daily.ts';
-import type { PlayerRow } from './db.ts';
-import { REPORT_REASONS, type ReportReason, cardStory, exportCsv, gallery, report, resolveReport, reviewQueue, stats } from './gallery.ts';
+import type { CardRow, PlayerRow } from './db.ts';
+import { REPORT_REASONS, type ReportReason, cardStory, exportCsv, gallery, pull, report, resolveReport, reviewQueue, stats } from './gallery.ts';
 import { createLimiter } from './limits.ts';
 import { type WikimediaLogin, beginLogin, finishLogin } from './oauth.ts';
 import { friendPack, playFriendPack } from './friends.ts';
@@ -32,6 +33,8 @@ export interface AppOptions {
   publicUrl?: string | null;
   adminToken?: string;
   wikimedia?: WikimediaLogin;
+  /** Asks Commons whether a picture still exists. Without it, "won't load" is taken as the player's own trouble. */
+  isGone?(card: CardRow): Promise<boolean>;
   sessions?: Sessions;
   /** The caller's address, for limiting sign-ups. Kept in memory for an hour at most, never stored. */
   clientAddress?(c: Http): string | undefined;
@@ -150,13 +153,23 @@ export function createApp(options: AppOptions): Hono {
     return c.json({ ...reveal, table: table(c, player) });
   });
 
+  /** A picture that wouldn't load. Whoever it was won't be dealt it again; everyone else only if Commons still has it. */
+  const reportBroken = async (player: PlayerRow, id: number): Promise<{ pulled: boolean }> => {
+    const card = loadCards(ctx, [id])[0];
+    if (!card) throw new GameError(404, 'card', 'There is no card here.');
+    ctx.db.run('INSERT OR IGNORE INTO seen (player_id, card_id) VALUES (?, ?)', player.id, id);
+    const gone = allow(`broken:${player.id}`, 20, 3_600_000) && ((await options.isGone?.(card)) ?? false);
+    if (gone) pull(ctx, id);
+    return { pulled: gone };
+  };
+
   app.post('/api/reports', async (c) => {
     const player = await required(c);
     const { card, reason, pack } = await readObject(c);
-    if (typeof card !== 'number' || !REPORT_REASONS.includes(reason as ReportReason)) {
+    if (typeof card !== 'number' || (reason !== 'broken' && !REPORT_REASONS.includes(reason as ReportReason))) {
       throw new GameError(400, 'report', 'Say which card and why.');
     }
-    const result = report(ctx, player, card, reason as ReportReason);
+    const result = reason === 'broken' ? await reportBroken(player, card) : report(ctx, player, card, reason as ReportReason);
     if (typeof pack === 'string') swapPack(ctx, player, pack);
     return c.json({ ...result, table: table(c, player) });
   });
@@ -171,9 +184,9 @@ export function createApp(options: AppOptions): Hono {
   app.get('/api/daily/:day', async (c) => c.json(dailyResult(ctx, await current(c), c.req.param('day'))));
   app.post('/api/daily/:day', async (c) => {
     const player = await required(c);
-    const { choices, reaction, ms } = await readObject(c);
+    const { choices, reaction, ms, cards } = await readObject(c);
     if (!isChoiceList(choices) || !isReaction(reaction)) throw new GameError(400, 'play', 'That is not how you play a pack.');
-    return c.json(playDaily(ctx, player, c.req.param('day'), { choices, reaction, ms: readTimes(ms) }));
+    return c.json(playDaily(ctx, player, c.req.param('day'), { choices, reaction, ms: readTimes(ms), cards: Array.isArray(cards) ? cards : undefined }));
   });
 
   // ── Players ───────────────────────────────────────────────────────────────

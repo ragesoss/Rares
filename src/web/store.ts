@@ -66,6 +66,15 @@ export function refreshIfOld(): void {
   if (state.table && Date.now() - dealtAt > 10 * 60_000) void loadTable();
 }
 
+const asked = new Set<number>();
+/** A collected picture won't load. If Commons has deleted the file, the server retires the card. */
+export function askAfter(card: number): void {
+  // When everything fails, it's the connection, so a few questions are enough.
+  if (asked.has(card) || asked.size >= 5) return;
+  asked.add(card);
+  void api.broken(card).catch(() => {});
+}
+
 let toasts = 0;
 export function toast(text: string): void {
   const id = ++toasts;

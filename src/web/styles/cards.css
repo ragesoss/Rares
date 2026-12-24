@@ -8,6 +8,7 @@
   background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.55) 50%, transparent 70%) 0 0 / 250% 100%;
   animation: glint 1.1s infinite linear;
 }
+.picture[data-failed]::after { content: 'This picture won’t load'; display: grid; place-items: center; padding: 6px; animation: none; background: none; color: #1d1a5e; font-weight: 600; font-size: 13px; line-height: 1.25; text-align: center; }
 @keyframes glint { from { background-position: 125% 0; } to { background-position: -125% 0; } }
 
 /* Fill the space available without ever cropping the picture. */

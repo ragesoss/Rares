@@ -3,7 +3,7 @@ import type { Hono } from 'hono';
 import { createApp, type AppOptions } from '../src/server/app.ts';
 import type { CardStory, Reveal, Table } from '../src/shared/types.ts';
 import { rollOver } from '../src/server/daily.ts';
-import { type World, createWorld, join, playFor, stockWorld } from './helpers.ts';
+import { type World, card, createWorld, join, playFor, stockWorld } from './helpers.ts';
 
 let world: World;
 const SHELL = '<!doctype html><html><head><title>Rares</title><!--meta--></head><body><div id="root"></div></body></html>';
@@ -205,6 +205,33 @@ describe('reviewing reports', () => {
     const headers = { authorization: 'Bearer right' };
     expect(await visitor.json('/api/admin/reports', { headers })).toMatchObject([{ card: { id }, reasons: ['scan'] }]);
     expect(await visitor.json(`/api/admin/cards/${id}`, { body: { verdict: 'restore' }, headers })).toEqual([]);
+  });
+});
+
+describe('a picture that won’t load', () => {
+  const setUp = async (isGone?: AppOptions['isGone']) => {
+    const visitor = browser(start({ isGone }));
+    const { packs } = await visitor.json<Table>('/api/table');
+    const [pack] = packs;
+    const id = pack!.cards[0]!.id;
+    const after = await visitor.json<{ pulled: boolean; table: Table }>('/api/reports', { body: { card: id, reason: 'broken', pack: pack!.id } });
+    expect(after.table.packs.map((entry) => entry.id)).not.toContain(pack!.id);
+    expect(after.table.packs.flatMap((entry) => entry.cards).map((entry) => entry.id)).not.toContain(id);
+    return { id, after };
+  };
+  it('leaves the game when Commons no longer has it', async () => {
+    const { id, after } = await setUp(async () => true);
+    expect(after.pulled).toBe(true);
+    expect(card(world, id).state).toBe('pulled');
+  });
+  it.each([['Commons still has it', async () => false], ['there is nobody to ask', undefined]])('stays for everyone else when %s', async (_, isGone) => {
+    const { id, after } = await setUp(isGone);
+    expect(after.pulled).toBe(false);
+    expect(card(world, id)).toMatchObject({ state: 'pool', held_by: null });
+  });
+  it('is not something to bother a reviewer with', async () => {
+    await setUp(async () => true);
+    expect(await browser(start({ adminToken: 'right' })).json('/api/admin/reports', { headers: { authorization: 'Bearer right' } })).toEqual([]);
   });
 });
 

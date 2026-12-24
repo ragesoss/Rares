@@ -24,7 +24,7 @@ function smallBox(each: number): PreviewCard[] {
 describe('a small box of pictures', () => {
   it('never runs dry, and never deals back what a player keeps', async () => {
     const world = createWorld(4);
-    const cards = smallBox(16);
+    const cards = smallBox(20);
     addCards(world, cards);
     const crowd = await createCrowd(world, 12, tastes(cards));
     passTime(world, crowd, 60);
@@ -32,7 +32,7 @@ describe('a small box of pictures', () => {
     const kept = new Set<number>();
     for (let turn = 0; turn < 60; turn++) {
       const table = dealTable(world, reload(world, player));
-      expect(table.length, `packs on the table after ${turn}`).toBeGreaterThanOrEqual(2);
+      expect(table.length, `packs on the table after ${turn}`).toBe(3);
       const pack = table[turn % table.length]!;
       expect(pack.cards.filter((card) => kept.has(card.id))).toEqual([]);
       world.advance(30_000);

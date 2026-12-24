@@ -7,7 +7,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { compress } from 'hono/compress';
 import { createApp } from './app.ts';
-import type { NewCard } from './commons.ts';
+import { type NewCard, isGone } from './commons.ts';
 import type { Context } from './context.ts';
 import { addCards } from './stock.ts';
 
@@ -42,6 +42,7 @@ export function openSite(ctx: Context, onClose: () => void): void {
       env.WIKIMEDIA_CLIENT_ID && env.WIKIMEDIA_CLIENT_SECRET
         ? { clientId: env.WIKIMEDIA_CLIENT_ID, clientSecret: env.WIKIMEDIA_CLIENT_SECRET, userAgent: USER_AGENT }
         : undefined,
+    isGone: env.RESTOCK === 'off' ? undefined : (card) => isGone(card, { userAgent: USER_AGENT }),
     clientAddress: (c) =>
       env.TRUST_PROXY ? c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() : getConnInfo(c).remote.address,
     shell,

@@ -48,13 +48,13 @@ export function goRound(ctx: Context): void {
     const missing = READY - (ready.get(theme) ?? 0);
     if (missing <= 0) continue;
     const rested = db.all<{ id: number }>(
-      `SELECT id FROM cards WHERE state = 'out' AND theme = ?
+      `SELECT id FROM cards WHERE (state = 'out' OR (state = 'pool' AND tier > 0 AND held_by IS NULL)) AND theme = ?
          AND id NOT IN (SELECT card_id FROM keeps WHERE player_id = ?)
          AND id NOT IN (
            SELECT card.value FROM (
              SELECT cards FROM packs WHERE player_id = ? AND played_at IS NOT NULL ORDER BY played_at DESC LIMIT ${RECENT}
            ) recent, json_each(recent.cards) card)
-       ORDER BY tier, COALESCE(tier_at, 0), (id * ?) % 1009 LIMIT ?`,
+       ORDER BY state = 'pool', tier, COALESCE(tier_at, 0), (id * ?) % 1009 LIMIT ?`,
       theme, visitor, visitor, 1 + Math.floor(ctx.random() * 1_000), missing,
     );
     transaction(db, () => rested.forEach(({ id }) => renew(db, id)));

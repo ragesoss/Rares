@@ -5,7 +5,7 @@ import { ago } from '../format.ts';
 import { useTitle } from '../hooks.ts';
 import { messageOf } from '../store.ts';
 
-const LABELS: Record<string, string> = { sensitive: 'upsetting', person: 'privacy', scan: 'a document', broken: 'didn’t load' };
+const LABELS: Record<string, string> = { sensitive: 'upsetting', person: 'privacy', scan: 'a document' };
 
 /** For whoever runs the site: look at reported pictures and decide. */
 export function Review() {

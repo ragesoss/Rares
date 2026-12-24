@@ -150,7 +150,7 @@ function Account({ table }: { table: Table }) {
       )}
       {forgetting && (
         <Dialog title="Delete everything about you?" onClose={() => setForgetting(false)}>
-          <p>This erases your name, your binder, your points and your sign-in. It can’t be undone. The choices you made stay in the open data, with nothing to show they were yours.</p>
+          <p>This erases your name, your binder, your points and your sign-in. It can’t be undone.{!config.demo && ' The choices you made stay in the open data, with nothing to show they were yours.'}</p>
           <button type="button" className="button button-danger" onClick={act(async () => { await api.forget(); await startOver(); })}>Delete it all</button>
         </Dialog>
       )}

@@ -2,6 +2,7 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 import { imageUrl } from '../../shared/rules.ts';
 import type { BlindCard, Card, CardStory } from '../../shared/types.ts';
 import { hrefFor, navigate } from '../router.ts';
+import { askAfter } from '../store.ts';
 import { Suit, TierBadge, TierMark, suitName } from '../art/Marks.tsx';
 
 /** One size for every picture in play, so preloading and showing always ask for the same file. */
@@ -20,18 +21,27 @@ export function Picture({ card, want, alt, onReady, onBroken }: {
   onBroken?: () => void;
 }) {
   const [ready, setReady] = useState(false);
+  const [tries, setTries] = useState(1);
   const image = useRef<HTMLImageElement>(null);
   const done = () => {
     setReady(true);
     onReady?.();
+  };
+  // Connections hiccup. Only a second failure means something.
+  const failed = () => {
+    if (tries === 1) setTimeout(() => setTries(2), 1_000);
+    else {
+      setTries(3);
+      onBroken?.();
+    }
   };
   // A preloaded picture may be complete before React attaches its handlers.
   useEffect(() => {
     if (image.current?.complete && image.current.naturalWidth > 0) done();
   }, []);
   return (
-    <span className="picture" data-ready={ready || undefined} style={ratioOf(card)}>
-      <img ref={image} src={imageUrl(card, want)} alt={alt} draggable={false} decoding="async" onLoad={done} onError={onBroken} />
+    <span className="picture" data-ready={ready || undefined} data-failed={tries === 3 || undefined} style={ratioOf(card)}>
+      <img ref={image} src={`${imageUrl(card, want)}${tries > 1 ? '#again' : ''}`} alt={alt} draggable={false} decoding="async" onLoad={done} onError={failed} />
     </span>
   );
 }
@@ -48,7 +58,7 @@ export function CardFront({ card, want, tier = card.tier, suit = card.suit, plai
 }) {
   return (
     <div className="card" data-tier={plain ? 0 : tier} data-suit={plain ? undefined : (suit ?? undefined)} style={ratioOf(card)}>
-      <Picture card={card} want={want} alt={plain ? 'The picture you kept' : card.name} />
+      <Picture card={card} want={want} alt={plain ? 'The picture you kept' : card.name} onBroken={() => askAfter(card.id)} />
       {!plain && (
         <div className="card-strip">
           {suit && <span className="card-suit"><Suit id={suit} size={18} title={suitName(suit)} /></span>}
@@ -126,7 +136,7 @@ export function MiniCard({ card, fit = false, want = 330, onOpen, badge }: {
         else navigate(path);
       }}
     >
-      <img src={imageUrl(card, want)} alt={card.name} loading="lazy" decoding="async" />
+      <img src={imageUrl(card, want)} alt={card.name} loading="lazy" decoding="async" onError={() => askAfter(card.id)} />
       <span className="mini-strip">
         {card.suit && <span className="card-suit"><Suit id={card.suit} size={13} /></span>}
         <span className="card-name" aria-hidden="true">{card.name}</span>

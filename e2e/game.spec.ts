@@ -81,6 +81,23 @@ test('a lost connection doesn’t lose the picks', async ({ page }) => {
   await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
 });
 
+test('a picture that won’t load gets the pack swapped', async ({ page }) => {
+  let missing = '';
+  await page.route(/https:\/\/(thumb|upload)\.wikimedia\.org\//, (route) => {
+    // Whatever is asked for first is the picture that isn't there.
+    const file = new URL(route.request().url()).pathname.split('/').find((part) => /\.jpe?g$/i.test(part))!;
+    missing ||= file;
+    return file === missing ? route.fulfill({ status: 404 }) : route.fallback();
+  });
+  await openPack(page);
+  await expect(page.getByText('so here’s a different pack')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Open the .+ pack$/ })).toHaveCount(3);
+  missing = 'all is well again';
+  await openPack(page);
+  await choose(page, ['left', 'left', 'left', 'left'], 'Strange');
+  await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+});
+
 test('friends open the same pack and compare', async ({ page, browser }) => {
   await openPack(page);
   await choose(page, ['left', 'left', 'left', 'left'], 'Funny');

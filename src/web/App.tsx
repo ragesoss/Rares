@@ -100,15 +100,16 @@ export function App({ notice }: { notice?: ReactNode }) {
     setPlay({ ...current, finish, stuck: undefined });
     try {
       const { choices, ms, reaction } = finish;
-      const [result] = await Promise.all([api.playDaily(current.day, { choices, ms, reaction }), new Promise((done) => setTimeout(done, 700))]);
+      const cards = current.pack.cards.map((card) => card.id);
+      const [result] = await Promise.all([api.playDaily(current.day, { choices, ms, reaction, cards }), new Promise((done) => setTimeout(done, 700))]);
       setMe({ dailyPlayed: true, streak: result.streak });
       setTurn((count) => count + 1);
       stop();
       void loadTable();
     } catch (error) {
       if (isOutage(error)) return hold(current, finish, error);
-      if (error instanceof ApiError && error.code === 'played') setTurn((count) => count + 1);
       abandon(error);
+      setTurn((count) => count + 1);
     }
   };
 
@@ -117,13 +118,22 @@ export function App({ notice }: { notice?: ReactNode }) {
 
   const swapBroken = async (pack: SealedPack, card: { id: number }) => {
     try {
-      const { table: next } = await api.report(card.id, 'broken', pack.id);
+      const { table: next } = await api.broken(card.id, pack.id);
       setTable(next);
       toast('One of those pictures wouldn’t load, so here’s a different pack.');
       stop();
     } catch (error) {
       abandon(error);
     }
+  };
+
+  /** Today's five are the same for everyone, so they only change if the file is really gone. */
+  const checkDaily = async (card: { id: number }) => {
+    const { pulled } = await api.broken(card.id).catch(() => ({ pulled: false }));
+    if (!pulled) return;
+    toast('One of those pictures no longer exists, so today’s five has changed.');
+    stop();
+    setTurn((count) => count + 1);
   };
 
   const openDaily = (state: DailyState) => state.pack && start({ kind: 'daily', day: state.day, pack: state.pack });
@@ -158,7 +168,7 @@ export function App({ notice }: { notice?: ReactNode }) {
           canToss={play.kind === 'pack'}
           onQuit={stop}
           onFinish={(finish) => finishPlay(play, finish)}
-          onBroken={(card) => play.kind === 'pack' && void swapBroken(play.pack, card)}
+          onBroken={(card) => void (play.kind === 'pack' ? swapBroken(play.pack, card) : play.kind === 'daily' && checkDaily(card))}
           onReported={play.kind === 'pack' ? (next) => { setTable(next); stop(); } : undefined}
         />
       )}

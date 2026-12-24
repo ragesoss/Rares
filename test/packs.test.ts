@@ -273,7 +273,9 @@ describe('reports', () => {
 
   it('cannot be stuffed by one person', async () => {
     const player = await join(world);
-    for (let i = 0; i < 5; i++) report(world, player, 1, 'broken');
+    report(world, player, 1, 'scan');
+    resolveReport(world, 1, 'restore');
+    for (let i = 0; i < 5; i++) report(world, player, 1, 'scan');
     expect(card(world, 1).state).toBe('pool');
   });
 });
