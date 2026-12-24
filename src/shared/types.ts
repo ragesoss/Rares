@@ -180,6 +180,8 @@ export interface Round {
   answers: Answers | null;
   /** What came of older guesses since you last looked. */
   news: News[];
+  /** The day you last played, if anybody guessed yours: how many did, and how many were right. Gone once you've kept one today. */
+  lastTime: { day: string; of: number; right: number } | null;
 }
 
 export interface Answers {

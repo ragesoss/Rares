@@ -26,12 +26,17 @@ export function Answers({ round, answers, letters, me, config, asking, onAsk, on
   onReport: (card: RoundCard) => void;
 }) {
   const friends = round.minds.filter((mind) => mind.kind === 'friend');
+  const alone = friends.length === 0 && answers.others.length === 0;
   const [starting, setStarting] = useState(false);
   return (
     <div className="answers">
-      {(friends.length > 0 || answers.others.length > 0) ? (
-        <People round={round} friends={friends} letters={letters} asking={asking} onAsk={onAsk} />
-      ) : me.groups === 0 && round.closesAt !== null && (
+      {!alone ? <People round={round} friends={friends} letters={letters} asking={asking} onAsk={onAsk} /> : answers.readers.of > 0 && (
+        <section className="people">
+          <h2>What they thought you’d keep</h2>
+          <Readers round={round} />
+        </section>
+      )}
+      {alone && me.groups === 0 && round.closesAt !== null && (
         <section className="invite">
           <h2>It’s better with people you know</h2>
           <p>Start a group and send the link to a chat. Every day you’ll guess what the others kept, and they’ll guess you.</p>
@@ -96,8 +101,24 @@ function People({ round, friends, letters, asking, onAsk }: { round: Round; frie
           ))}
         </tbody>
       </table>
-      {answers!.readers.of > known && <p>{readers(round)}</p>}
+      {answers!.readers.of > known && <Readers round={round} />}
     </section>
+  );
+}
+
+/** Whoever followed a link has no name here. Together they still have an opinion. */
+function Readers({ round }: { round: Round }) {
+  const said = round.answers!.readers.said.flatMap(({ card: id, times }) => {
+    const card = round.cards.find((entry) => entry.id === id);
+    return card ? [{ card, times }] : [];
+  });
+  return (
+    <>
+      <p>{readers(round)}</p>
+      <ul className="said">
+        {said.map(({ card, times }) => <li key={card.id}><Slip round={round} card={card} mark={card.id === round.mine ? 'right' : undefined} /> {count(times)}×</li>)}
+      </ul>
+    </>
   );
 }
 

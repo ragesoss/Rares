@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Answers, Group, Host, Mind, Round } from '../src/shared/types.ts';
 import { fromHash, toHash } from '../src/web/router.ts';
-import { explanation, findings, headline, invitation, list, note, outcome, question, readers, record, verdictOn } from '../src/web/words.ts';
+import { explanation, findings, headline, invitation, lastTime, list, note, outcome, question, readers, record, verdictOn } from '../src/web/words.ts';
 
 const mind = (over: Partial<Mind>): Mind => ({
   id: 'dana', name: 'Dana', colour: 1, kind: 'friend', chosen: true, guess: null, kept: null, right: 0, of: 0, lately: [], ofYou: null, news: false, ...over,
@@ -13,7 +13,7 @@ const answers = (over: Partial<Answers> = {}): Answers => ({
   closed: false, plays: 0, winner: null, leader: null, cards: [], readers: { of: 0, right: 0, said: [] }, others: [], link: 'x', ...over,
 });
 const round = (minds: Mind[], over: Partial<Round> = {}): Round => ({
-  id: '2026-01-01', day: '2026-01-01', number: 14, closesAt: 1, host: null, from: null, ready: [], mine: 1, minds, news: [], answers: answers(),
+  id: '2026-01-01', day: '2026-01-01', number: 14, closesAt: 1, host: null, from: null, ready: [], mine: 1, minds, news: [], lastTime: null, answers: answers(),
   cards: [1, 2, 3, 4, 5].map((id) => ({ id, thumb: null, original: '', width: 3, height: 2, alt: '' })), ...over,
 });
 const host = (over: Partial<Host> = {}): Host => ({ kind: 'house', name: '', about: '', hint: '', url: null, ...over });
@@ -86,6 +86,15 @@ describe('telling somebody how they did', () => {
       '1 person has guessed yours, and was right.', '1 person has guessed yours, and said 3.', '2 people have guessed yours, and both were right.',
       '4 people have guessed yours, and all were right.', '4 people have guessed yours. Nobody was right.', '4 people have guessed yours, and 1 was right.',
       '1,000 people have guessed yours, and 300 were right.',
+    ]);
+  });
+  it('says it again the next time', () => {
+    const said = (of: number, right: number) => lastTime({ of, right });
+    expect([said(1, 1), said(1, 0), said(2, 2), said(4, 4), said(4, 0), said(4, 1), said(1_000, 300)]).toEqual([
+      'Last time, 1 person guessed yours, and was right.', 'Last time, 1 person guessed yours, and got it wrong.',
+      'Last time, 2 people guessed yours. Both were right.', 'Last time, 4 people guessed yours. All of them were right.',
+      'Last time, 4 people guessed yours. Nobody was right.', 'Last time, 4 people guessed yours. 1 was right.',
+      'Last time, 1,000 people guessed yours. 300 were right.',
     ]);
   });
 });

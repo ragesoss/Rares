@@ -17,9 +17,9 @@ describe('the house', () => {
   it('has a five for every day that nobody else takes, in order', async () => {
     world = hostedWorld(2);
     const player = await join(world);
-    expect(look(world, player)).toMatchObject({ host: { kind: 'house', name: '', hint: 'Hint 1' }, cards: [{ id: 101 }, {}, {}, {}, {}] });
+    expect(look(world, player)).toMatchObject({ host: { kind: 'house', name: '' }, cards: [{ id: 101 }, {}, {}, {}, {}] });
     world.advance(DAY);
-    expect(look(world, player)).toMatchObject({ number: 2, host: { kind: 'house', hint: 'Hint 2' }, cards: [{ id: 201 }, {}, {}, {}, {}] });
+    expect(look(world, player)).toMatchObject({ number: 2, host: { kind: 'house' }, cards: [{ id: 201 }, {}, {}, {}, {}] });
   });
 
   it('leaves it to the crowd when it runs out', async () => {
@@ -110,17 +110,17 @@ describe('a guest', () => {
     world.advance(DAY);
     const round = look(world, player);
     expect(round).toMatchObject({
-      number: 2, host: { kind: 'guest', name: 'Robin', about: 'keeps bees', hint: 'I like old paper.', url: 'https://robin.example/bees' },
+      number: 2, host: { kind: 'guest', name: 'Robin', about: 'keeps bees', url: 'https://robin.example/bees' },
       cards: [{ id: 8001 }, { id: 8002 }, { id: 8003 }, { id: 8004 }, { id: 8005 }],
     });
-    keepCard(world, player, 8001);
+    expect(keepCard(world, player, 8001).host).toMatchObject({ hint: 'I like old paper.' });
     const after = guess(world, reload(world, player), 'today', [['host', 8003]]);
     expect(after.minds[0]).toMatchObject({ id: 'host', name: 'Robin', guess: 8003, kept: 8003, lately: [] });
     expect(after.answers!.cards[1]).toMatchObject({ story: 'Told by me 1' });
     expect(hostDesk(world, token)).toMatchObject({ state: 'today', result: { plays: 1, guessed: 1, right: 1 } });
     // The house's second day is still there for the day after.
     world.advance(DAY);
-    expect(look(world, player)).toMatchObject({ number: 3, host: { hint: 'Hint 2' } });
+    expect(look(world, player)).toMatchObject({ number: 3, host: { kind: 'house' }, cards: [{ id: 201 }, {}, {}, {}, {}] });
     expect(hostDesk(world, token).state).toBe('over');
   });
 
@@ -135,7 +135,7 @@ describe('a guest', () => {
   it('doesn’t hold anybody up by not finishing', async () => {
     saveDesk(world, token, { name: 'Robin', picks: picks(8001).slice(0, 4), kept: 8002 });
     world.advance(DAY);
-    expect(look(world, await join(world))).toMatchObject({ host: { kind: 'house', hint: 'Hint 2' } });
+    expect(look(world, await join(world))).toMatchObject({ host: { kind: 'house' }, cards: [{ id: 201 }, {}, {}, {}, {}] });
     expect(hostDesk(world, token)).toMatchObject({ state: 'missed', result: null });
   });
 

@@ -83,7 +83,8 @@ export function round(ctx: Context, player: PlayerRow, id: string): Round {
     day: day?.day ?? null,
     number: day && numberOf(ctx, day.day),
     closesAt: day && !day.closed ? dayStart(addDays(day.day, 1)) : null,
-    host: day && hostOf(day),
+    // The hint comes with the question. Any earlier, and it might tell people what to like.
+    host: day && { ...hostOf(day), ...(kept === null && { hint: '' }) },
     from: from && !own ? faceOf(from) : null,
     cards: cards.map((card): RoundCard => ({ ...toBlind(ctx, card), alt: notes[card.id]?.alt ?? '' })),
     ready: kept === null && day ? ready(ctx, day.day, matesOf(ctx, player.id).map((mate) => mate.id)) : [],
@@ -91,6 +92,7 @@ export function round(ctx: Context, player: PlayerRow, id: string): Round {
     minds,
     answers: done ? answers(ctx, player, place, mine!, cards) : null,
     news: id === 'today' ? news(ctx, player, place.id) : [],
+    lastTime: id === 'today' && kept === null ? lastTime(ctx, player, place.id) : null,
   };
 }
 
@@ -428,6 +430,16 @@ function news(ctx: Context, player: PlayerRow, except: string): News[] {
       kept,
     }];
   });
+}
+
+/** How many people had a guess at a player on the last day they played, friends and strangers alike. */
+function lastTime(ctx: Context, player: PlayerRow, today: string): Round['lastTime'] {
+  return ctx.db.get<{ day: string; of: number; right: number }>(
+    `SELECT k.day, COUNT(*) AS of, SUM(g.card_id = k.kept_id) AS right
+     FROM packs k JOIN guesses g ON g.round = k.day AND g.about = k.player_id AND g.card_id IS NOT NULL
+     WHERE k.player_id = ?1 AND k.day = (SELECT MAX(day) FROM packs WHERE player_id = ?1 AND day < ?2 AND kept_id IS NOT NULL)
+     GROUP BY k.day`, player.id, today,
+  ) ?? null;
 }
 
 /** They've seen how these guesses turned out: which round, and who it was about. */

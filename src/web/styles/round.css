@@ -111,7 +111,8 @@
 .viewer::backdrop { background: #18171b; }
 .viewer header { display: flex; align-items: center; gap: 4px; padding: calc(8px + env(safe-area-inset-top)) 10px 8px 16px; }
 .viewer header .number { margin-right: auto; }
-.viewer-strip { display: flex; overflow: auto hidden; overscroll-behavior: contain; scroll-snap-type: x mandatory; scrollbar-width: none; outline: 0; }
+.viewer-strip { display: flex; overflow: auto hidden; overscroll-behavior: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.viewer-strip:focus-visible { outline-offset: -4px; }
 .viewer-strip::-webkit-scrollbar { display: none; }
 .viewer figure { flex: 0 0 100%; height: 100%; display: grid; place-items: center; padding: 0 clamp(0px, 2vw, 28px); scroll-snap-align: center; scroll-snap-stop: always; container-type: size; }
 .viewer figure img { max-width: 100cqw; max-height: 100cqh; width: 100%; height: 100%; object-fit: contain; -webkit-touch-callout: none; user-select: none; }
@@ -127,7 +128,9 @@
 .people thead th { padding: 0 8px 8px; text-align: left; font-weight: 600; font-size: 0.9rem; line-height: 1.2; color: var(--ink-soft); }
 .people tbody :is(th, td) { height: 74px; padding: 6px 8px; text-align: left; }
 .people tbody tr + tr :is(th, td) { border-top: 1px solid var(--line); }
-.people tbody th { display: flex; align-items: center; gap: 12px; padding-left: 0; font-weight: 700; font-size: 1.08rem; line-height: 1.15; overflow-wrap: break-word; }
+.people tbody th { display: flex; align-items: center; gap: 12px; padding-left: 0; font-weight: 700; font-size: 1.08rem; line-height: 1.15; overflow-wrap: anywhere; }
+.said { display: flex; flex-wrap: wrap; gap: 16px 24px; padding: 4px 0 4px 7px; }
+.said li { display: flex; align-items: center; gap: 13px; font-weight: 700; font-size: 1.08rem; }
 .not-yet { display: grid; line-height: 1.25; }
 .not-yet small { font-size: 0.86rem; color: var(--ink-soft); }
 .slip { position: relative; display: inline-block; flex: none; }

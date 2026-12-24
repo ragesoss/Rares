@@ -128,6 +128,14 @@ export function readers(round: Round): string {
   return `${start}, and ${count(right)} ${right === 1 ? 'was' : 'were'} right.`;
 }
 
+/** The same for the last day you played, first thing on the next one. */
+export function lastTime({ of, right }: { of: number; right: number }): string {
+  const start = `Last time, ${plural(of, 'person', 'people')} guessed yours`;
+  if (of === 1) return `${start}, and ${right === 1 ? 'was right' : 'got it wrong'}.`;
+  if (right === 0) return `${start}. Nobody was right.`;
+  return `${start}. ${right === of ? `${of === 2 ? 'Both' : 'All of them'} were` : `${count(right)} ${right === 1 ? 'was' : 'were'}`} right.`;
+}
+
 /** How it went with one person, told to the others. */
 function alone(mind: Mind): string {
   const right = verdictOn(mind) === 'right';

@@ -22,11 +22,11 @@ describe('a day', () => {
 
   it('starts with five pictures and not a word about them', async () => {
     const round = look(world, await join(world));
-    expect(round).toMatchObject({ id: today(), number: 1, host: { kind: 'house', hint: 'Hint 1' }, mine: null, minds: [], answers: null });
+    expect(round).toMatchObject({ id: today(), number: 1, host: { kind: 'house', hint: '' }, mine: null, minds: [], answers: null });
     expect(round.cards.map((entry) => entry.id)).toEqual([101, 102, 103, 104, 105]);
     expect(Object.keys(round.cards[0]!).sort()).toEqual(['alt', 'height', 'id', 'original', 'thumb', 'width']);
     const sent = JSON.stringify(round);
-    for (const secret of ['Story', 'Picture 101"', 'beautiful', 'kept']) expect(sent, secret).not.toContain(secret);
+    for (const secret of ['Story', 'Picture 101"', 'beautiful', 'kept', 'Hint']) expect(sent, secret).not.toContain(secret);
   });
 
   it('asks who kept what once you’ve kept one, and still tells nothing', async () => {
@@ -270,6 +270,25 @@ describe('your own link', () => {
     expect(look(world, ann).answers!.readers).toEqual({ of: 1, right: 1, said: [{ card: 104, times: 1 }] });
     // Only now does it work the other way round too.
     expect(look(world, ann).minds.map((entry) => entry.id)).toEqual(['host']);
+  });
+
+  it('tells you how they did, until you’ve kept one again', async () => {
+    const [first, second, third] = [await join(world), await join(world), await join(world)];
+    for (const [stranger, card] of [[first, 104], [second, 101], [third, null]] as const) {
+      keepCard(world, stranger, 101, link);
+      say(stranger, [[ann.id, card]], link);
+    }
+    const played = today();
+    expect(look(world, ann).lastTime).toBeNull();
+    world.advance(DAY);
+    // Somebody who had no idea didn't guess.
+    expect(look(world, ann).lastTime).toEqual({ day: played, of: 2, right: 1 });
+    expect(look(world, ann, played).lastTime).toBeNull();
+    expect(look(world, first).lastTime).toBeNull();
+    expect(keepCard(world, ann, 203).lastTime).toBeNull();
+    // Nobody guessed that one, and older ones aren't news.
+    world.advance(DAY);
+    expect(look(world, ann).lastTime).toBeNull();
   });
 
   it('doesn’t tell strangers what else you’ve kept', async () => {

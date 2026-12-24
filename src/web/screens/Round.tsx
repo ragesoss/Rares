@@ -18,7 +18,7 @@ import { useTitle } from '../hooks.ts';
 import { send } from '../share.ts';
 import { sound } from '../sound.ts';
 import { complain, loadHello, messageOf, toast } from '../store.ts';
-import { explanation, headline, inside, invitation, list, note, outcome, question, record, scoreOf, verdictOn } from '../words.ts';
+import { explanation, headline, inside, invitation, lastTime, list, note, outcome, question, record, scoreOf, verdictOn } from '../words.ts';
 import { Answers } from './Answers.tsx';
 import { NewsButton } from './News.tsx';
 
@@ -261,6 +261,8 @@ function Playing({ at, round, me, config, onChange, onStale }: {
               </p>
               {round.ready.length > 0 ? (
                 <p className="ready"><Crew people={round.ready} size={26} /> {list(round.ready.map((face) => face.name))} kept theirs.</p>
+              ) : round.lastTime ? (
+                <p className="ready"><Link to={`/day/${round.lastTime.day}`}>{lastTime(round.lastTime)}</Link></p>
               ) : host?.kind === 'guest' && !from && host.about && <p className="ready">{host.name}: {host.about}</p>}
             </>
           )}
