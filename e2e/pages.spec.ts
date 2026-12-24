@@ -1,63 +1,154 @@
 import AxeBuilder from '@axe-core/playwright';
-import { KEPT, choose, expect, openPack, test } from './play.ts';
+import type { Page } from '@playwright/test';
+import { DEMO, KEPT, choose, expect, keep, openPack, sayAnything, showMe, somebody, sticksOut, test, tile } from './play.ts';
 
-const PAGES = ['/', '/daily', '/binder', '/gallery', '/finders', '/about', '/nowhere'];
+/** Nothing on this page gets in the way of anybody, and nothing sticks out at the side. */
+async function check(page: Page, where: string): Promise<void> {
+  await page.waitForTimeout(400);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  const problems = violations.flatMap(({ id, nodes }) =>
+    nodes
+      // The words printed on a pack are artwork. Its button says "Open the Wild pack", which is better.
+      .filter((node) => !(id === 'label-content-name-mismatch' && node.html.includes('Open ')))
+      .map((node) => `${where} ${id}: ${node.target.join(' ')} ${node.any[0]?.message ?? ''}`));
+  expect.soft(problems).toEqual([]);
+  expect.soft(await sticksOut(page), `${where} scrolls sideways`).toEqual([]);
+}
+
+async function visit(page: Page, path: string, where = path): Promise<void> {
+  await page.goto(DEMO + path);
+  await expect(page.getByRole('heading').first()).toBeVisible();
+  await expect(page.locator('.waiting')).toHaveCount(0);
+  await check(page, where);
+}
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`every page is accessible and fits the screen, ${colorScheme}`, async ({ page }) => {
-    test.slow();
-    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-    await openPack(page);
-    await choose(page, ['left', 'right', 'left', 'right'], 'Moving');
-    await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
-    await check('reveal');
-    for (const path of PAGES) {
-      await page.goto(path);
-      await expect(page.getByRole('heading').first()).toBeVisible();
-      await check(path);
-    }
+  test.describe(`accessible and in one piece, ${colorScheme}`, () => {
+    test.beforeEach(async ({ page }) => {
+      test.slow();
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    });
 
-    async function check(where: string) {
-      await page.waitForTimeout(400);
-      const { violations } = await new AxeBuilder({ page }).analyze();
-      const problems = violations.flatMap(({ id, nodes }) =>
-        nodes
-          // The words printed on a pack are artwork. Its button says "Open the Wild pack", which is better.
-          .filter((node) => !(id === 'label-content-name-mismatch' && node.html.includes('Open ')))
-          .map((node) => `${where} ${id}: ${node.target.join(' ')} ${node.any[0]?.message ?? ''}`));
-      expect.soft(problems).toEqual([]);
-      expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${where} scrolls sideways`).toBeLessThanOrEqual(0);
-    }
+    test('a round from start to finish', async ({ page }) => {
+      await visit(page, '/', 'five pictures');
+      await tile(page, 1).click();
+      await expect(page.getByRole('dialog', { name: 'Picture 1 of 5' })).toBeVisible();
+      await check(page, 'a closer look');
+      await page.getByRole('button', { name: 'Back to all five' }).click();
+      await keep(page, 2);
+      await check(page, 'guessing');
+      await sayAnything(page);
+      await check(page, 'sure?');
+      await showMe(page);
+      await expect(page.getByRole('heading', { name: 'What you were looking at' })).toBeVisible();
+      await check(page, 'answers');
+      await page.getByRole('button', { name: 'Post the five' }).click();
+      await expect(page.getByAltText(/^Five numbered pictures/)).toBeVisible();
+      await check(page, 'post');
+    });
+
+    test('friends', async ({ page }) => {
+      await visit(page, '/friends');
+      await page.getByRole('button', { name: 'Start another group' }).click();
+      await check(page, 'start a group');
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.getByRole('link', { name: /Pretend friends/ }).click();
+      await expect(page.getByRole('heading', { name: 'What we know so far' })).toBeVisible();
+      await check(page, 'a group');
+      const group = page.url();
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await check(page, 'settings');
+      // Seen from outside.
+      await page.context().clearCookies();
+      await page.goto(DEMO);
+      await expect(page.locator('.tile')).toHaveCount(5);
+      await page.goto(group);
+      await expect(page.getByRole('button', { name: 'I’m in' })).toBeVisible();
+      await check(page, 'an invitation');
+    });
+
+    test('earlier days, packs and everything else', async ({ page }) => {
+      await visit(page, '/days');
+      await page.locator('.days ol > li').first().getByRole('link').click();
+      await expect(page.locator('.tile')).toHaveCount(5);
+      await check(page, 'an earlier day');
+      await visit(page, '/packs');
+      await page.getByRole('button', { name: /^Open the .+ pack$/ }).first().click();
+      await choose(page, ['left', 'right', 'left', 'right'], 'Moving');
+      await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+      await check(page, 'reveal');
+      const [{ card }] = await (await page.request.get(`${DEMO}/api/binder`)).json();
+      const { id } = await (await page.request.get(`${DEMO}/api/me`)).json();
+      for (const path of ['/binder', '/gallery', '/finders', `/p/${id}`, `/card/${card.id}`, '/about', '/nowhere']) await visit(page, path);
+    });
+
+    test('both desks', async ({ page, request }, { project }) => {
+      await visit(page, '/desk', 'the desk’s door');
+      await page.getByLabel('Admin token').fill('e2e');
+      await page.getByRole('button', { name: 'Open' }).click();
+      await expect(page.getByRole('heading', { name: 'Do people come back?' })).toBeVisible();
+      await check(page, 'the desk');
+
+      const headers = { Authorization: 'Bearer e2e' };
+      const free = await (await request.get(`${DEMO}/api/admin/hosts`, { headers })).json();
+      const { day } = free[17 + (project.name === 'phone' ? 0 : 2) + (colorScheme === 'dark' ? 1 : 0)];
+      const booked = await (await request.post(`${DEMO}/api/admin/hosts`, { headers, data: { day, name: 'Dana' } })).json();
+      await visit(page, `/host/${booked.find((booking: { day: string }) => booking.day === day).guest.token}`, 'a host’s desk');
+      await page.getByRole('button', { name: 'Find a beautiful picture' }).click();
+      const shelf = page.getByRole('dialog', { name: 'A beautiful picture' }).getByRole('button', { name: /^Use “/ });
+      await expect(shelf.first()).toBeVisible();
+      await check(page, 'the shelf');
+      await shelf.first().click();
+      await check(page, 'a host’s desk with a picture');
+    });
   });
 }
 
-test('no name is too long for a phone', async ({ page }) => {
+test('no name is too long for a phone', async ({ page, browser }) => {
+  test.slow();
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto('/daily');
-  await page.getByRole('button', { name: 'Open today’s five' }).last().click();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openPack(page);
   await choose(page, ['left', 'right', 'left', 'right'], 'Moving');
-  await expect(page.getByRole('heading', { name: 'The Daily Five so far' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+  await page.goto('/');
+  await keep(page, 1);
+  await sayAnything(page);
+  await showMe(page);
+  await expect(page.getByRole('heading', { name: 'What you were looking at' })).toBeVisible();
   const { id } = await (await page.request.get('/api/me')).json();
   const [{ card }] = await (await page.request.get('/api/binder')).json();
+  await page.request.put('/api/me/nickname', { data: { nickname: 'Ann', colour: 2 } });
+  const { code } = await (await page.request.post('/api/groups', { data: { name: 'Us' } })).json();
+  // Somebody to have a row in the table afterwards.
+  const { request } = await somebody(browser);
+  const at = (path: string) => new URL(`/api/${path}`, page.url()).href;
+  await request.get(at('hello'));
+  const { cards } = await (await request.get(at('rounds/today'))).json();
+  await request.post(at('rounds/today/keep'), { data: { card: cards[2].id, ms: 5_000 } });
+  await request.put(at('me/nickname'), { data: { nickname: 'Ben', colour: 3 } });
+  expect((await request.post(at(`groups/${code}/join`), { data: {} })).ok()).toBe(true);
 
   const long = 'Lichtbildwerkstättenverzeichnis'.repeat(3);
   await page.route('**/api/**', async (route) => {
     const response = await route.fetch();
     // The gallery may still be empty, depending on what the other tests have kept so far.
     const text = route.request().url().includes('/api/gallery') ? JSON.stringify({ cards: [card], total: 1, next: null }) : await response.text();
-    await route.fulfill({ response, body: text.replace(/"(name|author|description|made)":"(?:[^"\\]|\\.)*"/g, `"$1":"${long}"`) });
+    await route.fulfill({ response, body: text.replace(/"(name|nickname|author|description|made|story|hint|about|license)":"(?:[^"\\]|\\.)*"/g, `"$1":"${long}"`) });
   });
-  for (const path of ['/daily', '/binder', '/gallery', '/finders', `/p/${id}`, `/card/${card.id}`]) {
+  for (const path of ['/', '/friends', `/g/${code}`, '/binder', '/gallery', '/finders', `/p/${id}`, `/card/${card.id}`, '/about']) {
     await page.goto(path);
-    await expect(page.getByText(long).or(page.getByAltText(long)).first()).toBeAttached();
+    if (path === '/') await expect(page.locator('.people table')).toBeVisible();
+    if (path !== '/about') await expect(page.getByText(long).or(page.getByAltText(long)).first()).toBeAttached();
     await page.waitForTimeout(300);
-    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${path} scrolls sideways`).toBeLessThanOrEqual(0);
+    expect.soft(await sticksOut(page), `${path} scrolls sideways`).toEqual([]);
   }
 });
 
 test('links shared elsewhere come with a title and a picture', async ({ request }) => {
   const home = await (await request.get('/')).text();
   expect(home).toContain('<meta property="og:image"');
-  expect((await request.get('/og.png')).headers()['content-type']).toBe('image/png');
+  expect(home).toContain('Guess which.');
+  expect((await request.get('/og.jpg')).headers()['content-type']).toBe('image/jpeg');
   expect((await request.get('/daily.xml')).headers()['content-type']).toContain('atom');
 });

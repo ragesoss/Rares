@@ -1,8 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 8899;
+const DEMO_PORT = 8898;
 
-/** Runs the built game against the real server, with an empty database and the starter set. No network needed. */
+/**
+ * Runs the built game twice: as a server on its first day, and as a demo that has some days behind it and a
+ * few simulated players, for everything that takes a past. No network needed.
+ */
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
@@ -14,9 +18,16 @@ export default defineConfig({
     { name: 'phone', use: { ...devices['Pixel 7'] } },
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
   ],
-  webServer: {
-    command: 'npm run -s build && npm run -s start',
-    url: `http://localhost:${PORT}/healthz`,
-    env: { PORT: String(PORT), DATABASE_PATH: ':memory:', RESTOCK: 'off', ADMIN_TOKEN: 'e2e' },
-  },
+  webServer: [
+    {
+      command: 'npm run -s build && npm run -s start',
+      url: `http://localhost:${PORT}/healthz`,
+      env: { PORT: String(PORT), DATABASE_PATH: ':memory:', RESTOCK: 'off', ADMIN_TOKEN: 'e2e' },
+    },
+    {
+      command: 'npm run -s demo -- --players=30 --days=6',
+      url: `http://localhost:${DEMO_PORT}/healthz`,
+      env: { PORT: String(DEMO_PORT), RESTOCK: 'off', ADMIN_TOKEN: 'e2e' },
+    },
+  ],
 });

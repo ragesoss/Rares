@@ -1,4 +1,7 @@
-import { type Page, test as base, expect } from '@playwright/test';
+import { type Browser, type Page, test as base, expect } from '@playwright/test';
+
+/** The copy that has a past: days that are over, a simulated crowd, and four pretend friends for every visitor. */
+export const DEMO = 'http://localhost:8898';
 
 /** Commons stays out of it: every picture is a flat color picked from its address. */
 export async function standIn(page: Page): Promise<void> {
@@ -18,6 +21,67 @@ export const test = base.extend({
   },
 });
 
+/** Whatever makes a page scroll sideways. Measured without `innerWidth`, which grows along with the page on a phone. */
+export const sticksOut = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const { scrollWidth, clientWidth } = document.documentElement;
+    if (scrollWidth <= clientWidth) return [];
+    const wide = (node: Element) => node.getBoundingClientRect().right > clientWidth + 0.5;
+    return [...document.querySelectorAll('body *')]
+      .filter((node) => wide(node) && ![...node.children].some(wide))
+      .map((node) => [node.parentElement!, node].map(({ localName, classList }) => [localName, ...classList].join('.')).join(' > '));
+  });
+
+/** Somebody else, with a browser of their own. */
+export async function somebody(browser: Browser): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  await standIn(page);
+  return page;
+}
+
+/** What the next tap on something that sends or copies would hand over. */
+export const handedOver = (page: Page): Promise<string> =>
+  page.evaluate(() => new Promise<string>((done) => {
+    navigator.share = async (data) => done([data!.text, data!.url].join('\n'));
+    navigator.clipboard.writeText = async (text) => done(text);
+  }));
+
+// ── Today's five ────────────────────────────────────────────────────────────
+
+/** One of the five on the table, by the number that lies on it. */
+export const tile = (page: Page, number: number) => page.locator('.tile').nth(number - 1);
+
+/** Have a closer look at one of them, and keep it. */
+export async function keep(page: Page, number: number): Promise<void> {
+  await expect(page.locator('.tile')).toHaveCount(5);
+  await tile(page, number).click();
+  await page.getByRole('dialog', { name: `Picture ${number} of 5` }).getByRole('button', { name: 'Keep this one' }).click();
+  await expect(page.locator('.round')).not.toHaveAttribute('data-phase', 'choosing');
+}
+
+/** Answer whoever is being asked about. */
+export async function say(page: Page, question: string, answer: number | 'no idea'): Promise<void> {
+  await expect(page.getByRole('heading', { name: question })).toBeVisible();
+  if (answer === 'no idea') await page.getByRole('button', { name: 'No idea' }).click();
+  else await tile(page, answer).click();
+}
+
+/** Go through everybody there is to ask about. With `idea`, by putting them on one picture after the other. */
+export async function sayAnything(page: Page, idea = true): Promise<void> {
+  const sure = page.getByRole('heading', { name: 'That’s everybody. Sure?' });
+  const question = page.getByRole('heading', { name: /^Which one (did|will) .+ keep\?$/ });
+  for (let number = 1; !(await sure.isVisible()); number = (number % 5) + 1) {
+    const answer = idea ? tile(page, number) : page.getByRole('button', { name: 'No idea' });
+    // The last question may be gone by the time this gets there.
+    if (await question.isVisible()) await answer.click({ position: { x: 12, y: 30 }, timeout: 1_000 }).catch(() => {});
+    await page.waitForTimeout(80);
+  }
+}
+
+export const showMe = (page: Page) => page.getByRole('button', { name: 'Show me', exact: true }).click();
+
+// ── Packs ───────────────────────────────────────────────────────────────────
+
 export const picture = (page: Page, side: 'left' | 'right') =>
   page.locator(`.slot[data-slot="${side === 'left' ? 0 : 1}"]`).getByRole('button', { name: /^Keep picture/ });
 
@@ -36,7 +100,7 @@ export async function choose(page: Page, sides: ('left' | 'right')[], suit: stri
 export const KEPT = /^(You found an Uncommon|Your pick made it Rare|Your pick made it Epic|You just made a Legendary)$/;
 
 export async function openPack(page: Page): Promise<void> {
-  await page.goto('/');
+  await page.goto('/packs');
   await page.getByRole('button', { name: /^Open the .+ pack$/ }).first().click();
 }
 
