@@ -408,7 +408,7 @@ function Chats({ groups, me, onTell, onClose }: { groups: GroupSummary[]; me: Me
           <li key={group.code}>
             <button type="button" onClick={() => onTell(group)}>
               <strong>{group.name}</strong>
-              <span>{missing(group) === 0 ? 'Everybody has kept one' : `${plural(missing(group), 'person', 'people')} still missing`}</span>
+              <span>{group.people.length === 1 ? 'Nobody here but you' : missing(group) === 0 ? 'Everybody has kept one' : `${plural(missing(group), 'person', 'people')} still missing`}</span>
               <Crew people={group.people} size={26} faded={(who) => !group.people.find((person) => person.id === who.id)?.chosen} />
             </button>
           </li>

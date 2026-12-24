@@ -5,6 +5,8 @@
 .welcome p { max-width: 46ch; }
 .hello { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px 22px; }
 .away { background: var(--sun); color: #1d1a5e; }
+.away-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px; }
+.away-list p { display: grid; margin-top: 7px; line-height: 1.3; }
 
 /* Two packs behind, one tossed in front, every name showing. */
 .fan { display: grid; grid-template-columns: repeat(4, 1fr); width: min(100%, 46dvh); min-width: 260px; padding: 12px 0 4px; }

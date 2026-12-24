@@ -38,7 +38,7 @@
 @media (min-width: 760px) { .desk-figures { grid-template-columns: repeat(3, 1fr); } }
 
 /* Dark for the ones who came back, a lighter step of the same for the rest. */
-.desk { --back-bar: var(--ink); --other-bar: color-mix(in srgb, var(--ink) 52%, var(--table)); }
+.desk { --back-bar: var(--ink); --other-bar: light-dark(#6d68b4, #997690); }
 .key { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 0.92rem; }
 .key span { display: inline-flex; align-items: center; gap: 7px; }
 .key span::before { content: ''; width: 14px; height: 14px; border-radius: 3px; background: var(--back-bar); }
