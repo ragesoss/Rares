@@ -20,32 +20,56 @@ interface Planned {
 }
 
 const plannedIn = (five: FiveRow): Planned[] => JSON.parse(five.cards) as Planned[];
-const isReady = (five: FiveRow): boolean => {
+const isFinished = (five: FiveRow): boolean => {
   const cards = plannedIn(five);
   return five.name !== '' && cards.length === PACK_SIZE && cards.some((card) => card.id === five.kept_id);
 };
+/** Any other picture can be replaced. Without the one its host kept, there is nobody to guess. */
+const isStanding = (ctx: Context, five: FiveRow): boolean =>
+  ctx.db.get(`SELECT 1 FROM cards WHERE id = ? AND state != 'pulled'`, five.kept_id) !== undefined;
 
 /** Marks a card as spoken for, which keeps it out of packs: a house day's number, or this for a guest's. */
 const GUESTS = -1;
 
 // ── Filling a day ───────────────────────────────────────────────────────────
 
-/** The five for a day that is about to open, if somebody has one ready. */
-export function nextFive(ctx: Context, day: string): { cards: Planned[]; kept: number; host: Host } | null {
-  const { db } = ctx;
-  const guest = db.get<FiveRow>('SELECT * FROM fives WHERE day = ?', day);
-  const five = guest && isReady(guest)
-    ? guest
-    : db.get<FiveRow>('SELECT * FROM fives WHERE house IS NOT NULL AND opened IS NULL ORDER BY house LIMIT 1');
-  if (!five) return null;
-  db.run('UPDATE fives SET opened = ? WHERE id = ?', day, five.id);
-  const { name, about, hint, url } = five;
-  return {
-    cards: plannedIn(five),
-    kept: five.kept_id!,
-    host: five.house === null ? { kind: 'guest', name, about, hint, url } : { kind: 'house', name: '', about: '', hint, url: null },
-  };
+/** What the house still has in reserve, next one first. */
+const inReserve = (ctx: Context): FiveRow[] =>
+  ctx.db.all<FiveRow>(
+    `SELECT * FROM fives WHERE house IS NOT NULL AND opened IS NULL AND kept_id IN (SELECT id FROM cards WHERE state != 'pulled') ORDER BY house`,
+  );
+export const houseDays = (ctx: Context): number => inReserve(ctx).length;
+
+/** A five that a day can open with. */
+export interface HostedFive {
+  id: number;
+  cards: Planned[];
+  kept: number;
+  host: Host;
 }
+
+/** What there is for a day that is about to open, in this order: the guest's five, if it's ready, and the ones the house has in reserve. */
+export function nextFives(ctx: Context, day: string): HostedFive[] {
+  const guest = ctx.db.get<FiveRow>('SELECT * FROM fives WHERE day = ?', day);
+  return [...(guest && isFinished(guest) && isStanding(ctx, guest) ? [guest] : []), ...inReserve(ctx)].map((five) => {
+    const { name, about, hint, url } = five;
+    return { id: five.id, cards: plannedIn(five), kept: five.kept_id!, host: { kind: five.house === null ? 'guest' : 'house', name, about, hint, url } };
+  });
+}
+
+/** It has been played, so it won't be again. */
+export const markOpened = (ctx: Context, id: number, day: string): void => void ctx.db.run('UPDATE fives SET opened = ? WHERE id = ?', day, id);
+
+/**
+ * Pictures wait for a day only as long as there's a day to wait for. Once it's over, or its host never got around
+ * to finishing, or didn't use them after all, they go into packs like any other.
+ */
+export const freeUp = (ctx: Context, today: string): void =>
+  void ctx.db.run(
+    `UPDATE cards SET launch = 0 WHERE launch != 0 AND state != 'daily' AND id NOT IN (
+       SELECT json_extract(c.value, '$.id') FROM fives, json_each(fives.cards) c
+       WHERE fives.opened IS NULL AND (fives.house IS NOT NULL OR fives.day >= ?))`, today,
+  );
 
 /** A five from the house, as it comes in data/house.ndjson. */
 export interface HouseFive {
@@ -55,16 +79,17 @@ export interface HouseFive {
   cards: (NewCard & Omit<Planned, 'id'>)[];
 }
 
-/** Put the house's fives on the shelf. Ones that haven't been played yet are brought up to date. */
+/** Put the house's fives on the shelf, and bring those that are there already up to date. Once one has been played, it stays as it was. */
 export function loadHouse(ctx: Context, fives: readonly HouseFive[]): void {
   const { db } = ctx;
   transaction(db, () => {
     for (const { number, hint, kept, cards } of fives) {
+      if (db.get('SELECT 1 FROM fives WHERE house = ? AND opened IS NOT NULL', number)) continue;
       addCards(ctx, cards.map((card) => ({ ...card, launch: number })));
       for (const card of cards) db.run('UPDATE cards SET launch = ? WHERE id = ? AND launch = 0', number, card.id);
       db.run(
         `INSERT INTO fives (house, hint, cards, kept_id, made_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (house) DO UPDATE SET hint = excluded.hint, cards = excluded.cards, kept_id = excluded.kept_id WHERE opened IS NULL`,
+         ON CONFLICT (house) DO UPDATE SET hint = excluded.hint, cards = excluded.cards, kept_id = excluded.kept_id`,
         number, hint, JSON.stringify(cards.map(({ id, kind, story, alt, source }): Planned => ({ id, kind, story, alt, source }))), kept, ctx.now(),
       );
     }
@@ -77,19 +102,24 @@ const CALENDAR = 28;
 
 export function bookings(ctx: Context): Booking[] {
   const today = dayOf(ctx.now());
-  let { house } = ctx.db.get<{ house: number }>('SELECT COUNT(*) AS house FROM fives WHERE house IS NOT NULL AND opened IS NULL')!;
+  let house = houseDays(ctx);
   return Array.from({ length: CALENDAR }, (_, index) => {
     const day = addDays(today, index + 1);
     const five = ctx.db.get<FiveRow>('SELECT * FROM fives WHERE day = ?', day);
-    const ready = five !== undefined && isReady(five);
-    const plan = ready ? 'guest' : house-- > 0 ? 'house' : 'crowd';
-    const cards = five ? plannedIn(five) : [];
+    const theirs = five !== undefined && isFinished(five) && isStanding(ctx, five);
+    const cards = five ? stillIn(ctx, plannedIn(five)) : [];
     return {
       day,
-      guest: five ? { name: five.name, token: five.token!, pictures: cards.length, stories: cards.filter((card) => card.story).length, ready } : null,
-      plan,
+      guest: five ? { name: five.name, token: five.token!, pictures: cards.length, stories: cards.filter((card) => card.story).length, ready: theirs && cards.length === PACK_SIZE } : null,
+      plan: theirs ? 'guest' : house-- > 0 ? 'house' : 'crowd',
     };
   });
+}
+
+/** Those that haven't been pulled in the meantime. */
+function stillIn(ctx: Context, planned: readonly Planned[]): Planned[] {
+  const cards = new Set(loadCards(ctx, planned.map((card) => card.id)).filter((card) => card.state !== 'pulled').map((card) => card.id));
+  return planned.filter((card) => cards.has(card.id));
 }
 
 /** Give a day to somebody. What comes back is their link's secret. */
@@ -135,6 +165,7 @@ export function hostDesk(ctx: Context, token: string): HostDesk {
     return card && card.state !== 'pulled' ? [{ card: toCard(ctx, card), ...note }] : [];
   });
   const played = five.opened !== null;
+  const kept = picks.some((pick) => pick.card.id === five.kept_id) ? five.kept_id : null;
   const result = played
     ? ctx.db.get<{ plays: number; guessed: number; right: number }>(
         `SELECT (SELECT COUNT(*) FROM packs WHERE day = ?1 AND kept_id IS NOT NULL) AS plays,
@@ -150,8 +181,8 @@ export function hostDesk(ctx: Context, token: string): HostDesk {
     hint: five.hint,
     url: five.url ?? '',
     picks,
-    kept: five.kept_id,
-    ready: isReady(five) && picks.length === PACK_SIZE,
+    kept,
+    ready: isFinished(five) && picks.length === PACK_SIZE,
     result,
   };
 }

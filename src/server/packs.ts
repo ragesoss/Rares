@@ -179,7 +179,7 @@ function findFresh(ctx: Context, player: PlayerRow, theme: ThemeId): number[] {
 
 function findControl(ctx: Context, player: PlayerRow, theme: ThemeId): number | null {
   const row = ctx.db.get<{ id: number }>(
-    `SELECT c.id FROM cards c WHERE c.state = 'control' AND (? = 'wild' OR c.theme = ?) AND ${UNSEEN}
+    `SELECT c.id FROM cards c WHERE c.state = 'control' AND c.launch = 0 AND (? = 'wild' OR c.theme = ?) AND ${UNSEEN}
      ORDER BY (c.id * ?) % 1000003 LIMIT 1`,
     theme, theme, player.id, 1 + Math.floor(ctx.random() * 999_983),
   );
@@ -401,7 +401,7 @@ export function climb(ctx: Context, card: CardRow, to: number, by: string | null
 
 /** Put a card in a player's binder. In a round of five nobody is asked what for, so there the reaction is null. */
 export function keep(
-  ctx: Context, player: PlayerRow, card: CardRow, reaction: Reaction | null, basis: number, day: string | null,
+  ctx: Context, player: PlayerRow, card: CardRow, reaction: Reaction | null, basis: number, day: string | null, points = KEEP_POINTS,
 ): void {
   const { db } = ctx;
   const added = db.run(
@@ -410,7 +410,7 @@ export function keep(
     player.id, card.id, reaction, basis, day, ctx.now(),
   );
   if (added.changes === 0) return;
-  award(ctx, player.id, 'keep', card.id, basis, KEEP_POINTS, true);
+  award(ctx, player.id, 'keep', card.id, basis, points, true);
   if (reaction === null) return;
   // The crowd decides what a card is good for; ties go to the latest opinion.
   const suit = db.get<{ reaction: string }>(

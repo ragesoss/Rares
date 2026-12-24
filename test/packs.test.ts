@@ -165,7 +165,7 @@ describe('keeping a card', () => {
     const player = await join(world);
     const reveal = playFor(world, player, [1, 2, 3, 4, 5], 3);
     expect(reveal).toMatchObject({ outcome: 'found', from: 0, to: 1, points: 1, control: null });
-    expect(reveal.kept).toMatchObject({ id: 3, name: 'Picture 3', tier: 1, suit: 'strange', finder: { id: player.id } });
+    expect(reveal.kept).toMatchObject({ id: 3, name: 'Picture 3', tier: 1, suit: 'strange', finder: { id: player.page } });
     expect(card(world, 3)).toMatchObject({ state: 'pool', tier: 1, finder_id: player.id, held_by: null });
     for (const id of [1, 2, 4, 5]) expect(card(world, id).state).toBe('out');
     expect(me(world, player.id)).toMatchObject({ points: 1, kept: 1, packs: 1 });
@@ -411,6 +411,23 @@ it('keeps pictures set aside for a day out of packs, however far they have climb
     const ids = dealTable(world, await join(world)).flatMap((pack) => pack.cards).map((entry) => entry.id);
     expect(ids.filter((id) => card(world, id).launch !== 0)).toEqual([]);
   }
+});
+
+it('doesn’t hide a Featured Picture in a pack that is about to have a day', async () => {
+  addCards(world, Array.from({ length: 30 }, (_, index) => makeCard(9001 + index, { badge: 'featured' })));
+  const hidden = async () => {
+    let count = 0;
+    for (let i = 0; i < 12; i++) {
+      const player = await join(world);
+      world.db.run('UPDATE players SET packs = 9 WHERE id = ?', player.id);
+      count += dealTable(world, reload(world, player)).flatMap((pack) => pack.cards).filter((entry) => entry.id > 9000).length;
+    }
+    return count;
+  };
+  world.db.run('UPDATE cards SET launch = 3 WHERE id > 9000');
+  expect(await hidden()).toBe(0);
+  world.db.run('UPDATE cards SET launch = 0 WHERE id > 9000');
+  expect(await hidden()).toBeGreaterThan(0);
 });
 
 it('deals different themes to anyone who wants something else', async () => {

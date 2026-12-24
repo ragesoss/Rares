@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addCards } from '../src/server/cards.ts';
 import { rollOver } from '../src/server/daily.ts';
-import { pull, report } from '../src/server/gallery.ts';
+import { pull, report, resolveReport } from '../src/server/gallery.ts';
 import { book, bookings, bringIn, hostDesk, loadHouse, saveDesk, shelf, unbook } from '../src/server/hosts.ts';
 import { dealTable } from '../src/server/packs.ts';
 import { guess } from '../src/server/rounds.ts';
@@ -76,6 +76,52 @@ describe('the house', () => {
     expect([await report201(), await report201(), await report201()]).toEqual([false, false, true]);
   });
 
+  it('gives its pictures to the packs when their day is over, whether anybody played or not', () => {
+    world = hostedWorld(2);
+    rollOver(world);
+    world.advance(DAY);
+    rollOver(world);
+    for (const id of [101, 102, 103, 104, 105]) expect(card(world, id)).toMatchObject({ state: 'pool', launch: 0 });
+    // Starting the server again doesn't take them back.
+    loadHouse(world, [houseDay(1), houseDay(2)]);
+    expect([card(world, 101), card(world, 201)]).toMatchObject([{ state: 'pool', launch: 0 }, { state: 'daily' }]);
+  });
+
+  it('also gives back one that was pulled on its day and turned out to be fine', () => {
+    world = hostedWorld(1);
+    rollOver(world);
+    pull(world, 104);
+    world.advance(DAY);
+    rollOver(world);
+    resolveReport(world, 104, 'restore');
+    expect(card(world, 104)).toMatchObject({ state: 'pool', launch: 0 });
+  });
+
+  it('passes over a day whose pick was pulled, because there would be nobody to guess', async () => {
+    world = hostedWorld(3);
+    rollOver(world);
+    pull(world, 202);
+    expect(bookings(world).slice(0, 2).map((entry) => entry.plan)).toEqual(['house', 'crowd']);
+    world.advance(DAY);
+    expect(look(world, await join(world))).toMatchObject({ host: { kind: 'house' }, cards: [{ id: 301 }, {}, {}, {}, {}] });
+  });
+
+  it('waits with a day that has a hole in it until there is something to put in', async () => {
+    world = createWorld();
+    const player = await join(world);
+    loadHouse(world, [houseDay(1)]);
+    world.db.run(`UPDATE cards SET state = 'pulled' WHERE id = 103`);
+    for (let i = 0; i < 3; i++) expect(() => look(world, player)).toThrow(/no five today/);
+    // The next one goes ahead of it.
+    loadHouse(world, [houseDay(2)]);
+    expect(look(world, player)).toMatchObject({ number: 1, cards: [{ id: 201 }, {}, {}, {}, {}] });
+    world.advance(DAY);
+    const { host, cards } = look(world, player);
+    expect(host).toMatchObject({ kind: 'house' });
+    expect(cards).toMatchObject([{ id: 101 }, { id: 102 }, {}, { id: 104 }, { id: 105 }]);
+    expect(cards[2]!.id).toBeGreaterThan(200);
+  });
+
   it('puts together what is left when a picture went before its day came', async () => {
     world = hostedWorld(1);
     addCards(world, [makeCard(8001, { theme: 'sky' })]);
@@ -137,6 +183,34 @@ describe('a guest', () => {
     world.advance(DAY);
     expect(look(world, await join(world))).toMatchObject({ host: { kind: 'house' }, cards: [{ id: 201 }, {}, {}, {}, {}] });
     expect(hostDesk(world, token)).toMatchObject({ state: 'missed', result: null });
+  });
+
+  it('lets go of pictures that aren’t used in the end, but not before the day has come', () => {
+    finish();
+    bringIn(world, token, makeCard(8100));
+    const later = book(world, addDays(day, 1), 'Kim');
+    bringIn(world, later, makeCard(8200));
+    saveDesk(world, later, { picks: [{ id: 8200, kind: 'funny' }] });
+    world.advance(DAY);
+    rollOver(world);
+    expect([8001, 8100, 8200].map((id) => card(world, id))).toMatchObject([{ state: 'daily' }, { state: 'pool', launch: 0 }, { launch: -1 }]);
+    // Kim never finished.
+    world.advance(2 * DAY);
+    rollOver(world);
+    expect([8001, 8200].map((id) => card(world, id))).toMatchObject([{ state: 'pool', launch: 0 }, { state: 'pool', launch: 0 }]);
+  });
+
+  it('is told when one of their pictures is pulled, and the house steps in if it was the one they kept', async () => {
+    finish();
+    pull(world, 8001);
+    expect(hostDesk(world, token)).toMatchObject({ ready: false, kept: 8003, picks: [{ card: { id: 8002 } }, {}, {}, {}] });
+    expect(bookings(world)[0]).toMatchObject({ guest: { ready: false, pictures: 4 }, plan: 'guest' });
+    pull(world, 8003);
+    expect(hostDesk(world, token)).toMatchObject({ ready: false, kept: null });
+    expect(bookings(world)[0]).toMatchObject({ guest: { ready: false, pictures: 3 }, plan: 'house' });
+    world.advance(DAY);
+    expect(look(world, await join(world))).toMatchObject({ host: { kind: 'house' }, cards: [{ id: 201 }, {}, {}, {}, {}] });
+    expect(hostDesk(world, token).state).toBe('missed');
   });
 
   it('can’t change anything once their day has begun', async () => {

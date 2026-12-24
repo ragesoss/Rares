@@ -8,7 +8,7 @@ import type { CrownedDay, Host } from '../shared/types.ts';
 import { loadCards, parseIds, toCard } from './cards.ts';
 import { type Context, shuffled } from './context.ts';
 import { type CardRow, type CardState, type DailyRow, transaction } from './db.ts';
-import { nextFive } from './hosts.ts';
+import { type HostedFive, freeUp, markOpened, nextFives } from './hosts.ts';
 import { climb } from './packs.ts';
 import { award, tidy } from './players.ts';
 
@@ -24,6 +24,9 @@ export interface Note {
 /** Nobody hosts: it's everyone's favourite you're after. */
 export const CROWD: Host = { kind: 'crowd', name: '', about: '', hint: '', url: null };
 
+/** In SQL: did this happen before that day was over? A day ends 32 hours after the midnight it is named for. */
+export const ON_THE_DAY = (at: string, day: string): string => `${at} < (unixepoch(${day}) + 115200) * 1000`;
+
 export const hostOf = (row: DailyRow): Host => (row.host ? (JSON.parse(row.host) as Host) : CROWD);
 export const notesOf = (row: DailyRow): Record<string, Note> => JSON.parse(row.notes) as Record<string, Note>;
 
@@ -37,6 +40,7 @@ export function rollOver(ctx: Context): DailyRow | null {
       close(ctx, row);
     }
     tidy(ctx);
+    freeUp(ctx, today);
     return open(ctx, today);
   });
 }
@@ -54,7 +58,7 @@ function bestFor(ctx: Context, kind: Reaction | null, chosen: readonly Candidate
   // Legendaries first, longest-waiting first, then the best cards still climbing, then anything unseen.
   return ctx.db.get<Candidate>(
     `SELECT id, author, state, suit FROM cards
-     WHERE (state = 'final' OR (state = 'pool' AND held_by IS NULL AND launch = 0 AND (tier > 0 OR theme != 'wild')))
+     WHERE launch = 0 AND (state = 'final' OR (state = 'pool' AND held_by IS NULL AND (tier > 0 OR theme != 'wild')))
        AND (?1 IS NULL OR suit = ?1)
        AND id NOT IN (SELECT value FROM json_each(?2)) AND author NOT IN (SELECT value FROM json_each(?3))
      ORDER BY state = 'final' DESC, tier DESC, CASE state WHEN 'final' THEN tier_at ELSE (id * ?4) % 1000003 END LIMIT 1`,
@@ -63,13 +67,10 @@ function bestFor(ctx: Context, kind: Reaction | null, chosen: readonly Candidate
   );
 }
 
-function open(ctx: Context, day: string): DailyRow | null {
-  const { db } = ctx;
-  const five = nextFive(ctx, day);
-  // Without one that somebody put together, there's a place for each kind to fill.
-  const places: (Note & { id: number | null })[] =
-    five?.cards ?? shuffled(REACTIONS, ctx.random).map(({ id }) => ({ id: null, kind: id, story: '', alt: '' }));
+type Place = Note & { id: number | null };
 
+/** What goes where: the picture that was meant for a place, or else the best there is. Null when that doesn't make five. */
+function fill(ctx: Context, places: readonly Place[]): Candidate[] | null {
   const known = new Map(loadCards(ctx, places.flatMap((place) => place.id ?? [])).filter((card) => card.state !== 'pulled').map((card) => [card.id, card]));
   const chosen = places.map((place): Candidate | undefined => (place.id === null ? undefined : known.get(place.id)));
   const missing = places.map((_, index) => index).filter((index) => !chosen[index]);
@@ -78,18 +79,31 @@ function open(ctx: Context, day: string): DailyRow | null {
     for (const index of missing) chosen[index] ??= bestFor(ctx, strict ? places[index]!.kind : null, chosen.filter((card) => card !== undefined));
   }
   const cards = chosen.filter((card) => card !== undefined);
-  if (cards.length < PACK_SIZE) return null;
+  return cards.length === PACK_SIZE ? cards : null;
+}
 
+/** The day's guest first, then the house, and then whatever players have dug up: a place for each kind. */
+function open(ctx: Context, day: string): DailyRow | null {
+  for (const five of [...nextFives(ctx, day), null]) {
+    const places = five?.cards ?? shuffled(REACTIONS, ctx.random).map(({ id }) => ({ id: null, kind: id, story: '', alt: '' }));
+    const cards = fill(ctx, places);
+    if (cards) return begin(ctx, day, five, places, cards);
+  }
+  return null;
+}
+
+function begin(ctx: Context, day: string, five: HostedFive | null, places: readonly Place[], cards: readonly Candidate[]): DailyRow {
+  const { db } = ctx;
+  if (five) markOpened(ctx, five.id, day);
   const notes = cards.map((card, index): [number, Note] => {
     const { id, ...note } = places[index]!;
     if (card.id === id) return [id, note];
     return [card.id, { kind: (card.suit as Reaction | null) ?? null, story: '', alt: '' }];
   });
-  const hosted = five !== null && cards.some((card) => card.id === five.kept);
   db.run(
     'INSERT INTO dailies (day, cards, was, host, kept_id, notes) VALUES (?, ?, ?, ?, ?, ?)',
     day, JSON.stringify(cards.map((card) => card.id)), JSON.stringify(Object.fromEntries(cards.map((card) => [card.id, card.state]))),
-    JSON.stringify(hosted ? five.host : CROWD), hosted ? five.kept : null, JSON.stringify(Object.fromEntries(notes)),
+    JSON.stringify(five?.host ?? CROWD), five?.kept ?? null, JSON.stringify(Object.fromEntries(notes)),
   );
   for (const card of cards) db.run(`UPDATE cards SET state = 'daily', held_by = NULL WHERE id = ?`, card.id);
   return db.get<DailyRow>('SELECT * FROM dailies WHERE day = ?', day)!;
@@ -129,15 +143,17 @@ export function leaveDaily(ctx: Context, cardId: number): CardState | null {
 /**
  * Count the votes for these cards. Any for a picture that has since been pulled went nowhere, those of
  * people who only got to it after the day had ended come too late, and a vote for a card by the person
- * who found it is recorded but never decides anything.
+ * who found it is recorded but never decides anything. Some people can be left out, for somebody who
+ * isn't supposed to know yet what they kept.
  */
-export function tally(ctx: Context, day: string, cards: readonly CardRow[]): { plays: number; keeps: Map<number, number> } {
+export function tally(ctx: Context, day: string, cards: readonly CardRow[], without: readonly string[] = []): { plays: number; keeps: Map<number, number> } {
   const rows = ctx.db.all<{ kept_id: number; keeps: number }>(
     `SELECT p.kept_id, COUNT(*) AS keeps FROM packs p
      WHERE p.day = ? AND p.kept_id IN (SELECT value FROM json_each(?)) AND p.counted = 1 AND p.played_at < ?
        AND p.player_id != COALESCE((SELECT finder_id FROM cards WHERE id = p.kept_id), '')
+       AND p.player_id NOT IN (SELECT value FROM json_each(?))
      GROUP BY p.kept_id`,
-    day, JSON.stringify(cards.map((card) => card.id)), dayStart(addDays(day, 1)),
+    day, JSON.stringify(cards.map((card) => card.id)), dayStart(addDays(day, 1)), JSON.stringify(without),
   );
   const keeps = new Map(rows.map((entry) => [entry.kept_id, entry.keeps]));
   return { plays: rows.reduce((sum, entry) => sum + entry.keeps, 0), keeps };

@@ -3,10 +3,10 @@ import { addCards } from '../src/server/cards.ts';
 import { crowned, notesOf, numberOf, rollOver } from '../src/server/daily.ts';
 import type { PlayerRow } from '../src/server/db.ts';
 import { gallery, report, resolveReport } from '../src/server/gallery.ts';
-import { loadHouse } from '../src/server/hosts.ts';
+import { book, loadHouse, saveDesk } from '../src/server/hosts.ts';
 import { feed, forget, leaders, me, profile, setTopFive } from '../src/server/players.ts';
 import { guess } from '../src/server/rounds.ts';
-import { DAILY_WIN_POINTS, REACTIONS, dayOf } from '../src/shared/rules.ts';
+import { DAILY_WIN_POINTS, REACTIONS, addDays, dayOf } from '../src/shared/rules.ts';
 import { DAY, type World, card, createWorld, houseDay, join, keepCard, look, makeCard, reload, stockWorld } from './helpers.ts';
 
 let world: World;
@@ -40,6 +40,16 @@ it('looks for the best of each kind when there are no Legendaries', () => {
   expect(cards).toContain(20);
   expect(cards.filter((id) => id >= 11 && id <= 15).length).toBeGreaterThanOrEqual(1);
   expect(new Set(cards).size).toBe(5);
+});
+
+it('leaves alone what a guest has chosen for another day', () => {
+  const token = book(world, addDays(today(), 2), 'Robin');
+  saveDesk(world, token, { name: 'Robin', picks: KINDS.map((kind, index) => ({ id: index + 1, kind })), kept: 1 });
+  for (let day = 0; day < 2; day++) {
+    expect(cardsToday().filter((id) => id <= 5)).toEqual([]);
+    world.advance(DAY);
+  }
+  expect(cardsToday()).toEqual([1, 2, 3, 4, 5]);
 });
 
 it('never shows two pictures by the same person', () => {
@@ -133,7 +143,7 @@ it('keeps today’s five off everybody’s pages until it closes', async () => {
   world.db.run('UPDATE players SET points = 5 WHERE id = ?', player.id);
   setTopFive(world, player, [1, 6]);
   const shown = () => {
-    const { top, best } = profile(world, player.id);
+    const { top, best } = profile(world, player.page);
     return [top, best, leaders(world, 'all').map((leader) => leader.best!), gallery(world, {}).cards].map((cards) => cards.map((entry) => entry.id));
   };
   expect(shown()).toMatchObject([[1, 6], [1, 6], [1], expect.arrayContaining([1])]);
