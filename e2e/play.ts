@@ -46,7 +46,8 @@ export const brokenWords = (page: Page): Promise<string[]> =>
       const text = texts.currentNode as Text;
       if (text.parentElement!.closest('.sr-only, .link-box')) continue;
       for (const { 0: word, index } of text.data.matchAll(/[^\s\-–—/]+/g)) {
-        if (word.length > 14) continue;
+        // Other scripts come in whatever font the device has for them, and some break wherever a line ends anyway.
+        if (word.length > 14 || /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(word)) continue;
         range.setStart(text, index);
         range.setEnd(text, index + word.length);
         const lines = new Set([...range.getClientRects()].map((box) => Math.round(box.top)));

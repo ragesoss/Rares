@@ -304,6 +304,7 @@ test('closing the larger view does nothing else', async ({ page, hasTouch }) => 
     await picture(page, 'left').click();
   }
   const kept = page.getByRole('button', { name: 'Look closer', exact: true });
+  await read(page);
   await kept.click();
   await expect(closer).toBeVisible();
   await read(page);

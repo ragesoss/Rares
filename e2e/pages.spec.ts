@@ -101,12 +101,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const { day } = free[17 + (project.name === 'phone' ? 0 : 2) + (colorScheme === 'dark' ? 1 : 0)];
       const booked = await (await request.post(`${DEMO}/api/admin/hosts`, { headers, data: { day, name: 'Dana' } })).json();
       await visit(page, `/host/${booked.find((booking: { day: string }) => booking.day === day).guest.token}`, 'a host’s desk');
-      await page.getByRole('button', { name: 'Find a beautiful picture' }).click();
-      const shelf = page.getByRole('dialog', { name: 'A beautiful picture' }).getByRole('button', { name: /^Use “/ });
+      // Four of these run at the same time, and no two hosts can have the same picture. The desk's own tests take the first and the last.
+      const kind = ['beautiful', 'strange', 'funny', 'moving'][(project.name === 'phone' ? 0 : 1) + (colorScheme === 'dark' ? 2 : 0)];
+      await page.getByRole('button', { name: `Find a ${kind} picture` }).click();
+      const shelf = page.getByRole('dialog', { name: `A ${kind} picture` }).getByRole('button', { name: /^Use “/ });
       await expect(shelf.first()).toBeVisible();
       await check(page, 'the shelf');
-      // Four of these run at the same time, and no two hosts can have the same picture.
-      await shelf.nth(2 + (project.name === 'phone' ? 0 : 1) + (colorScheme === 'dark' ? 2 : 0)).click();
+      await shelf.nth(Math.floor((await shelf.count()) / 2)).click();
       await check(page, 'a host’s desk with a picture');
     });
   });

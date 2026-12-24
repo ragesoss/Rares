@@ -87,6 +87,29 @@ test.describe('a closer look', () => {
     await expect(page).toHaveURL('/about');
   });
 
+  test('stays when it was picked up before the browser was done with the one before', async ({ page }) => {
+    await page.goto('/about');
+    await page.getByRole('link', { name: 'Rares, home' }).click();
+    await expect(page.locator('.tile')).toHaveCount(5);
+    await tile(page, 2).click();
+    await expect(page.getByRole('dialog', { name: 'Picture 2 of 5' })).toBeVisible();
+    await page.evaluate(() => {
+      const dialog = document.querySelector('dialog')!;
+      dialog.addEventListener('close', () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '4', bubbles: true })));
+      dialog.close();
+    });
+    const next = page.getByRole('dialog', { name: 'Picture 4 of 5' });
+    await expect(next).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(next).toBeVisible();
+    // It has its own way back, and nothing is left over from the first one.
+    await page.goBack();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.tile')).toHaveCount(5);
+    await page.goBack();
+    await expect(page).toHaveURL('/about');
+  });
+
   test('keeps the keys working at the last one', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('.tile')).toHaveCount(5);

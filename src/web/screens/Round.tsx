@@ -114,7 +114,8 @@ function Playing({ at, round, me, config, onChange, onStale }: {
   const { cards, minds, answers, host, from } = round;
   const calm = useReducedMotion() ?? false;
   const over = round.day !== null && round.closesAt === null;
-  const [viewing, setViewing] = useState<number | null>(null);
+  /** The one held close. Every time it's a new object, so that no closer look is mistaken for the one before. */
+  const [viewing, setViewing] = useState<{ index: number; turn: number } | null>(null);
   const [reporting, setReporting] = useState<RoundCard | null>(null);
   const [keeping, setKeeping] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -187,17 +188,32 @@ function Playing({ at, round, me, config, onChange, onStale }: {
   }, [round, guessing, next?.id, latest, opened]);
 
   // ── A closer look ──
-  /** The back button puts a picture down again. */
+  // The back button puts a picture down again. When it's put down in some other way we go back ourselves, which takes
+  // the browser a moment. Somebody quick has picked up the next one by then, and that one stays.
+  const looks = useRef(0);
+  const inHand = useRef(false);
+  const goingBack = useRef(false);
   const look = (index: number) => {
-    pickUp('picture');
-    setViewing(index);
+    if (!goingBack.current) pickUp('picture');
+    inHand.current = true;
+    setViewing({ index, turn: ++looks.current });
+  };
+  const letGo = () => {
+    inHand.current = false;
+    setViewing(null);
   };
   const putDown = () => {
-    setViewing(null);
-    if (isHolding('picture')) history.back();
+    letGo();
+    if (goingBack.current || !isHolding('picture')) return;
+    goingBack.current = true;
+    history.back();
   };
   useEffect(() => {
-    const onPop = () => setViewing(null);
+    const onPop = () => {
+      if (!goingBack.current) return letGo();
+      goingBack.current = false;
+      if (inHand.current) pickUp('picture');
+    };
     addEventListener('popstate', onPop);
     return () => removeEventListener('popstate', onPop);
   }, []);
@@ -385,7 +401,7 @@ function Playing({ at, round, me, config, onChange, onStale }: {
       )}
 
       {viewing !== null && (
-        <Viewer cards={cards} start={viewing} onKeep={(card) => void keep(card)} onReport={(card) => { putDown(); setReporting(card); }} onClose={putDown} />
+        <Viewer key={viewing.turn} cards={cards} start={viewing.index} onKeep={(card) => void keep(card)} onReport={(card) => { putDown(); setReporting(card); }} onClose={putDown} />
       )}
       {reporting && (
         <Report cards={[reporting]} onClose={() => setReporting(null)} onDone={(pulled) => {
