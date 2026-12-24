@@ -35,6 +35,13 @@ export function Picture({ card, want, alt, onReady, onBroken }: {
       onBroken?.();
     }
   };
+  // Back online, everything that failed gets another go.
+  useEffect(() => {
+    if (tries < 3) return;
+    const again = () => setTries(1);
+    addEventListener('online', again);
+    return () => removeEventListener('online', again);
+  }, [tries]);
   // A preloaded picture may be complete before React attaches its handlers.
   useEffect(() => {
     if (image.current?.complete && image.current.naturalWidth > 0) done();

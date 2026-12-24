@@ -234,6 +234,22 @@ test('a picture that won’t load gets the pack swapped', async ({ page }) => {
   await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
 });
 
+test('pictures come back with the connection, and the pack is still there', async ({ page }) => {
+  const pictures = /https:\/\/(thumb|upload)\.wikimedia\.org\//;
+  await page.route(pictures, (route) => route.abort());
+  await page.route('**/api/reports', (route) => route.abort());
+  await openPack(page);
+  await expect(page.getByText('Can’t reach Rares')).toBeVisible();
+  await expect(page.locator('.picture[data-failed]')).toHaveCount(2);
+
+  await page.unroute(pictures);
+  await standIn(page);
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(page.locator('.picture[data-ready]')).toHaveCount(2);
+  await choose(page, ['left', 'left', 'left', 'left'], 'Moving');
+  await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+});
+
 test('friends open the same pack and compare', async ({ page, browser }) => {
   await openPack(page);
   await choose(page, ['left', 'left', 'left', 'left'], 'Funny');

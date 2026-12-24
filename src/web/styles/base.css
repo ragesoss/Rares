@@ -152,7 +152,8 @@ p { text-wrap: pretty; }
 
 .dialog {
   width: min(94vw, 460px); max-height: 88dvh; padding: 0; border: 0; border-radius: 18px;
-  background: var(--table-up); color: var(--ink); box-shadow: 0 20px 70px rgb(0 0 0 / 0.5); overflow: auto;
+  background: var(--table-up); color: var(--ink); box-shadow: 0 20px 70px rgb(0 0 0 / 0.5);
+  overflow: auto; scrollbar-width: thin; scrollbar-color: var(--ink-soft) transparent;
 }
 .dialog-wide { width: min(94vw, 720px); }
 .dialog::backdrop { background: rgb(20 8 28 / 0.66); }
