@@ -1,8 +1,8 @@
 /**
  * The game with a simulated crowd, and four pretend friends for everyone who visits, to see how it
  * feels with other people around. Nothing is saved, every page says the players aren't real, and
- * their picks never reach the open data. Pictures that
- * have had their run go back in the box, so it never runs out.
+ * their picks never reach the open data. Pictures that have had their run go back in the box, so it
+ * never runs out.
  *
  *   npm run build && npm run demo -- --players 50 --days 10
  */

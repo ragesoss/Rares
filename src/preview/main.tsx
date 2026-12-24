@@ -23,9 +23,6 @@ import { loadSqlite, openInBrowser } from './sqlite.ts';
 import { recall, remember } from './storage.ts';
 import { CROWD_SIZE, type PreviewCard, type Snapshot, catchUp, clearOut, passTime, restore, tastes, topUp } from './world.ts';
 
-/** Filled in by the build. */
-declare const __PICTURES__: number;
-
 type Taste = Pick<PreviewCard, 'id' | 'appeal' | 'suit'>;
 
 /** The real server, minus the network. */

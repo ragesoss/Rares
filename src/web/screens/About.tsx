@@ -29,7 +29,7 @@ export function About({ config }: { config: Config }) {
       <section>
         <h2>Who picks the five?</h2>
         <p>Some days have a host. They choose five pictures, keep one themselves, and tell the stories behind them.{config.contact && <> Would you like a day? <a href={config.contact}>Write to us</a>.</>}</p>
-        <p>Some days it’s us. Those pictures were chosen, and their stories written, by the AI that helped build this game. It checked each story against a source, which is linked below it, but it can still be wrong. If you spot a mistake, <a href={ISSUES} target="_blank" rel="noreferrer">please say so</a>.</p>
+        <p>Some days it’s us. Those pictures were chosen, and their stories written, by the AI that helped build this game. Below each story there’s a link, so that you can read more and check it. It can still be wrong. If you spot a mistake, <a href={ISSUES} target="_blank" rel="noreferrer">please say so</a>.</p>
         <p>On all other days, players have dug up the pictures themselves, in <Link to="/packs">packs</Link>, and what you guess is which one most people will keep.</p>
       </section>
 
@@ -98,7 +98,7 @@ export function About({ config }: { config: Config }) {
 
       <section>
         <h2>What stays out</h2>
-        <p>Nudity, gore, hate and atrocity are filtered out before they reach a pack, as are scanned pages of text and recent portraits of private people. Filters miss things. If you see something that shouldn’t be here, use the flag: it leaves play at once.</p>
+        <p>Nudity, gore, hate and atrocity are filtered out before they reach a pack, as are scanned pages of text and recent portraits of private people. Filters miss things. If you see something that shouldn’t be here, use the flag. It leaves the game right away, or after a few reports if somebody picked it for Today’s five.</p>
       </section>
 
       <footer>
