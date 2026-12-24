@@ -12,7 +12,7 @@ The pictures come from Wikimedia Commons, which holds more than 150 million free
 
 **Every day has somebody to guess.** A host chooses the five, keeps one, and tells the stories afterwards. Some days that's a guest with a day of their own. On other days it's the house. When the house has run out of days, the pictures come from the players' own finds, and you guess which one most people will keep.
 
-**Groups don't need accounts.** You start one, send its link to a chat, and whoever opens it can join, up to twenty people. After your guesses the game writes a note for the chat that says who is still missing and gives nothing away. It also keeps track of who reads whom best.
+**Groups don't need accounts.** You start one, send its link to a chat, and whoever opens it can join, up to twenty people. After your guesses the game writes a note for the chat that says who is still missing and gives nothing away. After three days without a sign of somebody, nobody waits for them until they're back. It also keeps track of who reads whom best.
 
 **Anybody can be asked to guess yours.** Every player gets a link with their own pick behind it, and the five pictures show up in the chat along with it. Whoever follows it keeps one first, and guesses then.
 
