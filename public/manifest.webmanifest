@@ -1,7 +1,7 @@
 {
   "name": "Rares",
   "short_name": "Rares",
-  "description": "Open packs of forgotten pictures from Wikimedia Commons. Keep the good one.",
+  "description": "Five pictures a day. Keep one, and guess which ones your friends kept.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ff9ec4",
