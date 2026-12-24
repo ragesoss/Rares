@@ -185,11 +185,13 @@ describe('a guest', () => {
 
   it('finds suggestions on the shelf', () => {
     world.db.run(`UPDATE cards SET tier = 3, suit = 'funny', tier_at = id WHERE id IN (9001, 9002)`);
-    world.db.run(`UPDATE cards SET tier = 1, suit = 'funny' WHERE id = 9003`);
-    expect(shelf(world, token, 'funny').map((entry) => entry.id)).toEqual([9002, 9001]);
+    world.db.run(`UPDATE cards SET tier = 1, suit = 'funny', tier_at = id WHERE id = 9003`);
+    // Nobody has kept this one yet.
+    world.db.run(`UPDATE cards SET suit = 'funny', tier_at = id WHERE id = 9004`);
+    expect(shelf(world, token, 'funny').map((entry) => entry.id)).toEqual([9002, 9001, 9003]);
     expect(shelf(world, token, 'moving')).toEqual([]);
     saveDesk(world, token, { picks: [{ id: 9002, kind: 'funny' }] });
-    expect(shelf(world, token, 'funny').map((entry) => entry.id)).toEqual([9001]);
+    expect(shelf(world, token, 'funny').map((entry) => entry.id)).toEqual([9001, 9003]);
   });
 
   it('may bring a Featured Picture, which goes back to its old job afterwards', async () => {

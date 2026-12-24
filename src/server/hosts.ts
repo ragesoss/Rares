@@ -212,14 +212,14 @@ export function bringIn(ctx: Context, token: string, card: NewCard): Card {
   return toCard(ctx, usable(ctx, five, card.id));
 }
 
-/** Pictures of one kind that players have dug up, for a host who is a few short. */
+/** Pictures of one kind that players have dug up, for a host who is a few short. One person's word will do, because the host has a look too. */
 export function shelf(ctx: Context, token: string, kind: Reaction): Card[] {
   changeable(ctx, token);
   return ctx.db
     .all<CardWithFinder>(
       `SELECT ${CARD_COLUMNS} FROM ${CARD_FROM}
        WHERE c.suit = ? AND c.tier >= ? AND c.launch = 0 AND (c.state = 'final' OR (c.state = 'pool' AND c.held_by IS NULL))
-       ORDER BY c.tier DESC, c.tier_at DESC LIMIT 12`, kind, TIER.rare,
+       ORDER BY c.tier DESC, c.tier_at DESC LIMIT 12`, kind, TIER.uncommon,
     )
     .map((row) => toCard(ctx, row));
 }
