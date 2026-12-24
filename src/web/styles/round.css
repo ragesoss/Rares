@@ -53,7 +53,7 @@
 .lately li { position: relative; }
 .lately img { width: 38px; height: 38px; object-fit: cover; border: 2px solid #fff; border-radius: 4px; background: #fff; }
 
-.table { position: relative; min-width: 0; min-height: 0; }
+.table { position: relative; min-width: 0; min-height: 200px; }
 .table li { position: absolute; transition: left 0.35s, top 0.35s, width 0.35s, height 0.35s; }
 .tile { display: block; width: 100%; height: 100%; padding: var(--frame); background: #fff; border-radius: 3px; box-shadow: var(--shadow); touch-action: manipulation; transition: scale 0.14s; }
 .tile .picture { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 1px; }

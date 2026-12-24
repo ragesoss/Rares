@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from 'motion/react';
 import { type CSSProperties, useMemo, useRef } from 'react';
-import { type Place, TILTS, arrange, tableRatio } from '../../shared/arrange.ts';
+import { type Place, TILTS, arrange, breakRows, tableRatio } from '../../shared/arrange.ts';
 import type { RoundCard } from '../../shared/types.ts';
 import { useSize } from '../hooks.ts';
 import { Icons } from '../art/Marks.tsx';
@@ -35,12 +35,17 @@ export function Board({ cards, label, onTap, tokens = [], onBroken }: {
   const table = useRef<HTMLDivElement>(null);
   const size = useSize(table);
   const calm = useReducedMotion();
+  const breaks = useRef<number>(undefined);
   const places = useMemo(() => {
     if (!size) return [];
     const gap = clamp(16, size.width * 0.042, 34);
-    const laid = arrange(cards.map(tableRatio), size.width - RIM.left - RIM.right, size.height - RIM.top - RIM.bottom, gap);
+    // While a window changes shape there can be no room at all for a moment. That's no reason to clear the table.
+    const [width, height] = [Math.max(200, size.width - RIM.left - RIM.right), Math.max(150, size.height - RIM.top - RIM.bottom)];
+    const ratios = cards.map(tableRatio);
+    breaks.current = breakRows(ratios, width, height, gap, breaks.current);
+    const laid = arrange(ratios, width, height, gap, breaks.current);
     // A single row with room to spare is thrown down a little less tidily.
-    const spare = Math.min(...laid.map((place) => Math.min(place.y, size.height - RIM.top - RIM.bottom - place.y - place.height)));
+    const spare = Math.min(...laid.map((place) => Math.min(place.y, height - place.y - place.height)));
     const loose = laid.every((place, index) => index === 0 || place.x > laid[index - 1]!.x) ? Math.min(56, spare * 0.8) : 0;
     return laid.map((place, index) => ({ ...place, x: place.x + RIM.left, y: place.y + RIM.top + loose * SCATTER[index % SCATTER.length]! }));
   }, [cards, size]);

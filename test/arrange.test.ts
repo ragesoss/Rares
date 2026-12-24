@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Place, arrange, tableRatio } from '../src/shared/arrange.ts';
+import { type Place, arrange, breakRows, tableRatio } from '../src/shared/arrange.ts';
 
 const FIVE = [1.5, 1.5, 0.7, 0.75, 1.3];
 const side = (places: Place[]) => Math.sqrt(places[0]!.width * places[0]!.height);
@@ -36,6 +36,26 @@ describe('putting pictures on the table', () => {
     expect(side(arrange(FIVE, 360, 470, 10))).toBeGreaterThan(140);
     // On a wide screen they go side by side.
     expect(new Set(arrange(FIVE, 1200, 240, 10).map((place) => Math.round(place.y + place.height / 2))).size).toBe(1);
+  });
+  /** How many there are in each row. */
+  const rows = (places: Place[]) => {
+    const middles = places.map((place) => Math.round(place.y + place.height / 2));
+    return [...new Set(middles)].map((middle) => middles.filter((other) => other === middle).length);
+  };
+  it('gives none of them a row to itself if it doesn’t have to', () => {
+    // One and four would be just as large here, but then the first would get most of the looks.
+    for (const [width, height] of [[1180, 500], [1100, 620], [360, 330], [980, 850]] as const) expect(Math.min(...rows(arrange(FIVE, width, height, 20)))).toBeGreaterThan(1);
+  });
+  it('leaves them where they are when the room changes a little', () => {
+    const before = breakRows(FIVE, 1180, 500, 34);
+    expect(rows(arrange(FIVE, 1180, 500, 34, before))).toEqual([2, 3]);
+    // From scratch it would be one row now.
+    expect(rows(arrange(FIVE, 1180, 420, 34))).toEqual([5]);
+    expect(breakRows(FIVE, 1180, 420, 34, before)).toBe(before);
+    // But not at any price.
+    expect(breakRows(FIVE, 1180, 240, 34, before)).toBe(0);
+    // And it's no use when there are fewer than before.
+    expect(breakRows(FIVE.slice(0, 2), 1180, 420, 34, 0b1010)).toBe(0);
   });
   it('has nothing to do for nothing', () => expect(arrange([], 100, 100, 5)).toEqual([]));
   it('trims only what would squeeze the others', () => {
