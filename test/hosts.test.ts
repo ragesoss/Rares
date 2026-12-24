@@ -246,12 +246,15 @@ describe('a guest', () => {
     [{ picks: ['x'] }, /gone missing/],
     [{ picks: [{ id: 123456, kind: 'funny' }] }, /gone missing/],
     [{ url: 'javascript:alert(1)' }, /web address/],
-    [{ url: 'robin.example' }, /web address/],
+    [{ url: 'robin' }, /web address/],
+    [{ url: 'https://robin%.example' }, /web address/],
   ])('is told what doesn’t work: %j', (input, message) => {
     expect(() => saveDesk(world, token, input)).toThrow(message);
   });
 
   it('writes plain text, and not too much of it', () => {
+    const told = saveDesk(world, token, { picks: [{ id: 8001, kind: 'funny', story: 'It began  with a boat.\n\nThen it sank.\u202e' }] });
+    expect(told.picks[0]!.story).toBe('It began with a boat.\nThen it sank.');
     const desk = saveDesk(world, token, { name: 'R'.repeat(99), hint: 'a\u202e\nb', picks: [{ id: 8001, kind: 'funny', story: 'x'.repeat(2_000) }] });
     expect(desk).toMatchObject({ name: 'R'.repeat(40), hint: 'a b' });
     expect(desk.picks[0]!.story).toHaveLength(600);

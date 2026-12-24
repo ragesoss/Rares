@@ -154,6 +154,27 @@ export function tidyLine(text: unknown, limit: number): string | null {
   return /[\p{L}\p{N}\p{P}\p{S}]/u.test(cut) ? cut : null;
 }
 
+/** The same for something longer, where every new line starts a paragraph. */
+export function tidyText(text: unknown, limit: number): string | null {
+  if (typeof text !== 'string') return null;
+  const paragraphs = text.split('\n').flatMap((line) => tidyLine(line, limit) ?? []);
+  return [...paragraphs.join('\n')].slice(0, limit).join('').trim() || null;
+}
+
+/** What somebody typed as an address, read the way a browser would: "example.org" will do. Null if it isn't one, or not yet. */
+export function addressOf(typed: string): string | null {
+  const text = typed.trim();
+  if (!text || /\s/.test(text)) return null;
+  try {
+    const url = new URL(/^\w+:/.test(text) ? text : `https://${text}`);
+    const isSite = /^https?:$/.test(url.protocol) && /[^.]\.[^.]{2,}$/.test(url.hostname);
+    // With a name in front of the site it's an email address, or a trick.
+    return isSite && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * How good somebody's eye is: how often cards they found go on to win their next pack in
  * front of a stranger, relative to the one-in-five a coin-flipper would manage.

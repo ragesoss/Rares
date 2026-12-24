@@ -2,7 +2,7 @@
  * Fives that somebody puts together. A guest gets a day and a private link to a desk of their own. The
  * house keeps some in reserve, for the days that nobody hosts.
  */
-import { HOST_LIMITS, PACK_SIZE, REACTIONS, type Reaction, TIER, addDays, dayOf, isReaction, tidyLine } from '../shared/rules.ts';
+import { HOST_LIMITS, PACK_SIZE, REACTIONS, type Reaction, TIER, addDays, addressOf, dayOf, isReaction, tidyLine, tidyText } from '../shared/rules.ts';
 import type { Booking, Card, Host, HostDesk } from '../shared/types.ts';
 import { CARD_COLUMNS, CARD_FROM, type CardWithFinder, addCards, loadCards, toCard } from './cards.ts';
 import type { NewCard } from './commons.ts';
@@ -191,13 +191,14 @@ export function hostDesk(ctx: Context, token: string): HostDesk {
 export function saveDesk(ctx: Context, token: string, input: Record<string, unknown>): HostDesk {
   const five = changeable(ctx, token);
   const line = (key: keyof typeof HOST_LIMITS, from: Record<string, unknown> = input) => tidyLine(from[key], HOST_LIMITS[key]) ?? '';
-  const url = line('url');
-  if (url && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(url)) throw new GameError(400, 'url', 'That doesn’t look like a web address. It should start with https://');
+  const typed = line('url');
+  const url = typed && addressOf(typed);
+  if (url === null) throw new GameError(400, 'url', 'That doesn’t look like a web address.');
 
   const picks = (Array.isArray(input.picks) ? input.picks : []).slice(0, PACK_SIZE).map((entry: unknown): Planned => {
     const pick = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
     if (!Number.isInteger(pick.id) || !isReaction(pick.kind)) throw new GameError(400, 'picks', 'One of those pictures has gone missing. Reload the page and try again.');
-    return { id: pick.id as number, kind: pick.kind, story: line('story', pick), alt: line('alt', pick) };
+    return { id: pick.id as number, kind: pick.kind, story: tidyText(pick.story, HOST_LIMITS.story) ?? '', alt: line('alt', pick) };
   });
   if (new Set(picks.map((pick) => pick.kind)).size < picks.length || new Set(picks.map((pick) => pick.id)).size < picks.length) {
     throw new GameError(400, 'picks', `One picture of each kind: ${REACTIONS.map((kind) => kind.name.toLowerCase()).join(', ')}.`);

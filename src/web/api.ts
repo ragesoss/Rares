@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
 }
 
-type Transport = (path: string, init: { method: string; body?: string; headers: Record<string, string> }) => Promise<Response>;
+type Transport = (path: string, init: { method: string; body?: string; headers: Record<string, string>; keepalive?: boolean }) => Promise<Response>;
 
 /** An answer that takes longer than this isn't coming. The server doesn't mind being asked again. */
 const PATIENCE = 20_000;
@@ -30,6 +30,8 @@ async function call<T>(method: string, path: string, body?: unknown, headers: Re
       method,
       body: body === undefined ? undefined : JSON.stringify(body),
       headers: { ...(body !== undefined && { 'Content-Type': 'application/json' }), ...headers },
+      // What somebody has typed gets here even if they're gone.
+      keepalive: method === 'PUT',
     });
     if (response.ok) return (await response.json()) as T;
     const { error = 'server', message = 'Something broke on our side. Try again in a moment.' } = await response.json().catch(() => ({}));

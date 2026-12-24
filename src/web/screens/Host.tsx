@@ -1,14 +1,14 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
-import { HOST_LIMITS, PACK_SIZE, REACTIONS, type Reaction, imageUrl } from '../../shared/rules.ts';
+import { HOST_LIMITS, PACK_SIZE, REACTIONS, type Reaction, addressOf, imageUrl } from '../../shared/rules.ts';
 import type { Card, Config, HostDesk } from '../../shared/types.ts';
-import { type DeskDraft, api } from '../api.ts';
+import { ApiError, type DeskDraft, api } from '../api.ts';
 import { Icons, Suit } from '../art/Marks.tsx';
 import { Link, Problem, Waiting } from '../components/Bits.tsx';
 import { Dialog } from '../components/Dialog.tsx';
 import { PostDialog } from '../components/Post.tsx';
 import { count, longDay, percent, plural } from '../format.ts';
 import { useLoad, useTitle } from '../hooks.ts';
-import { messageOf } from '../store.ts';
+import { complain, messageOf } from '../store.ts';
 import { invitation, list } from '../words.ts';
 
 /** Where somebody with a day of their own gets it ready. The link in their hands is all the account there is. */
@@ -48,12 +48,14 @@ function Preparing({ token, desk, config }: { token: string; desk: HostDesk; con
   const [kept, setKept] = useState(desk.kept);
   const [choosing, setChoosing] = useState<Reaction | null>(null);
   const [posting, setPosting] = useState(false);
+  const site = addressOf(words.url);
   const saving = useSaving(token, {
-    ...words, kept, picks: slots.flatMap(({ card, kind, story, alt }) => (card ? [{ id: card.id, kind, story, alt }] : [])),
+    ...words, url: site ?? '', kept, picks: slots.flatMap(({ card, kind, story, alt }) => (card ? [{ id: card.id, kind, story, alt }] : [])),
   });
 
   const change = (kind: Reaction, next: Partial<Slot>) => setSlots((before) => before.map((slot) => (slot.kind === kind ? { ...slot, ...next } : slot)));
   const move = (index: number, by: number) => setSlots((before) => {
+    if (!before[index + by]) return before;
     const next = [...before];
     [next[index], next[index + by]] = [next[index + by]!, next[index]!];
     return next;
@@ -84,7 +86,10 @@ function Preparing({ token, desk, config }: { token: string; desk: HostDesk; con
         <Text label="Your name" value={words.name} limit={HOST_LIMITS.name} onChange={(name) => setWords({ ...words, name })} />
         <Text label="One line about you" value={words.about} limit={HOST_LIMITS.about} onChange={(about) => setWords({ ...words, about })} />
         <Text label="A hint for people who’ve never met you" note="They see it while they’re guessing." value={words.hint} limit={HOST_LIMITS.hint} onChange={(hint) => setWords({ ...words, hint })} />
-        <Text label="Your site, if you like" type="url" placeholder="https://" value={words.url} limit={HOST_LIMITS.url} onChange={(url) => setWords({ ...words, url })} />
+        <Text
+          label="Your site, if you like" type="url" value={words.url} limit={HOST_LIMITS.url} onChange={(url) => setWords({ ...words, url })}
+          note={words.url.trim() && !site ? 'That isn’t a whole address yet, so nobody gets to see it.' : 'People find it above your stories.'}
+        />
       </section>
 
       <section>
@@ -96,8 +101,8 @@ function Preparing({ token, desk, config }: { token: string; desk: HostDesk; con
               <header>
                 <b className="number">{index + 1}</b>
                 <span className="kind" data-suit={slot.kind}><Suit id={slot.kind} size={16} /> The {slot.kind} one</span>
-                <button type="button" className="icon-button" onClick={() => move(index, -1)} disabled={index === 0} aria-label={`Move the ${slot.kind} one up`}><Icons.Up /></button>
-                <button type="button" className="icon-button" onClick={() => move(index, 1)} disabled={index === slots.length - 1} aria-label={`Move the ${slot.kind} one down`}><Icons.Down /></button>
+                <button type="button" className="icon-button" onClick={() => move(index, -1)} aria-disabled={index === 0} aria-label={`Move the ${slot.kind} one up`}><Icons.Up /></button>
+                <button type="button" className="icon-button" onClick={() => move(index, 1)} aria-disabled={index === slots.length - 1} aria-label={`Move the ${slot.kind} one down`}><Icons.Down /></button>
               </header>
               {slot.card ? (
                 <div className="host-slot">
@@ -109,7 +114,7 @@ function Preparing({ token, desk, config }: { token: string; desk: HostDesk; con
                     <Text long label="What’s the story?" value={slot.story} limit={HOST_LIMITS.story} onChange={(story) => change(slot.kind, { story })} />
                     <Text label="What’s in the picture?" note="For people who hear the page instead of seeing it. Don’t give the story away." value={slot.alt} limit={HOST_LIMITS.alt} onChange={(alt) => change(slot.kind, { alt })} />
                     <div className="buttons">
-                      <label className="host-keep"><input type="radio" name="kept" checked={kept === slot.card.id} onChange={() => setKept(slot.card!.id)} /> I keep this one</label>
+                      <label className="host-keep"><input type="radio" name="kept" checked={kept === slot.card.id} onChange={() => setKept(slot.card!.id)} aria-label={`I keep this one, the ${slot.kind} one`} /> I keep this one</label>
                       <button type="button" className="quiet" onClick={() => setChoosing(slot.kind)}>Different picture</button>
                     </div>
                   </div>
@@ -145,30 +150,59 @@ function Preparing({ token, desk, config }: { token: string; desk: HostDesk; con
   );
 }
 
-/** Sends the draft a moment after it stopped changing, one at a time, and warns whoever leaves too early. */
+/** It may work later, which can't be said of a draft the server doesn't want. */
+const isOutage = (error: unknown) => error instanceof ApiError && (error.status === 0 || error.status === 429 || error.status >= 500);
+
+/** Sends the draft a moment after it stopped changing, one at a time. Keeps trying when the connection is gone, and doesn't let go of it when somebody leaves. */
 function useSaving(token: string, draft: DeskDraft): { busy: boolean; problem: string | null } {
   const text = JSON.stringify(draft);
   const [saved, setSaved] = useState(text);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const busy = text !== saved;
+  const save = () => {
+    queue.current = queue.current.then(() => api.saveDesk(token, draft)).then(
+      () => { setSaved(text); setFailure(null); },
+      (error: unknown) => setFailure({ error }),
+    );
+  };
   useEffect(() => {
     if (!busy) return;
-    const timer = setTimeout(() => {
-      queue.current = queue.current.then(() => api.saveDesk(token, draft)).then(
-        () => { setSaved(text); setProblem(null); },
-        (error: unknown) => setProblem(messageOf(error)),
-      );
-    }, 700);
+    const timer = setTimeout(save, 700);
     return () => clearTimeout(timer);
   }, [text, busy]);
+  const later = busy && failure !== null && isOutage(failure.error);
+  useEffect(() => {
+    if (!later) return;
+    const timer = setTimeout(save, 8_000);
+    addEventListener('online', save);
+    return () => {
+      clearTimeout(timer);
+      removeEventListener('online', save);
+    };
+  }, [text, later, failure]);
+
   useEffect(() => {
     if (!busy) return;
     const wait = (event: BeforeUnloadEvent) => event.preventDefault();
+    // A phone doesn't ask anybody before it throws a page out.
+    const hide = () => document.visibilityState === 'hidden' && save();
     addEventListener('beforeunload', wait);
-    return () => removeEventListener('beforeunload', wait);
-  }, [busy]);
-  return { busy, problem };
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      removeEventListener('beforeunload', wait);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, [text, busy]);
+  // Off to another page of ours, without waiting for the moment after.
+  const unsent = useRef<DeskDraft | null>(null);
+  unsent.current = busy ? draft : null;
+  useEffect(() => () => {
+    const last = unsent.current;
+    if (last) queue.current.then(() => api.saveDesk(token, last)).catch(complain);
+  }, []);
+
+  return { busy, problem: failure && (later ? 'Not saved yet. We’ll keep trying.' : messageOf(failure.error)) };
 }
 
 function Text({ label, note, value, limit, onChange, long = false, type = 'text', placeholder }: {
@@ -200,13 +234,20 @@ function Choose({ token, kind, taken, onChoose, onClose }: { token: string; kind
   const [problem, setProblem] = useState<string | null>(null);
   const { data: shelf } = useLoad(() => api.shelf(token, kind), [kind]);
   const id = useId();
+  /** Finding a picture takes a while, and by then somebody can have thought better of it. */
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => void (closed.current = true);
+  }, []);
   const add = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
     setProblem(null);
     try {
-      onChoose(await api.bringIn(token, file));
+      const card = await api.bringIn(token, file);
+      if (!closed.current) onChoose(card);
     } catch (error) {
       setProblem(messageOf(error));
       setBusy(false);
@@ -219,7 +260,7 @@ function Choose({ token, kind, taken, onChoose, onClose }: { token: string; kind
         <div className="field field-row">
           <label htmlFor={id}>Paste a link from Wikimedia Commons</label>
           <input id={id} value={file} onChange={(event) => setFile(event.target.value)} placeholder="https://commons.wikimedia.org/wiki/File:…" autoComplete="off" required />
-          <button type="submit" className="button" disabled={busy}>{busy ? 'Looking…' : 'Use it'}</button>
+          <button type="submit" className="button" aria-disabled={busy}>{busy ? 'Looking…' : 'Use it'}</button>
         </div>
         {problem && <p role="alert">{problem}</p>}
         <p className="fine"><a href={`https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search=${kind}`} target="_blank" rel="noreferrer">Search Commons</a> for photographs, paintings, posters, anything that’s a picture.</p>

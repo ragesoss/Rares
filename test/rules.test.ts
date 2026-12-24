@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TIERS, addDays, climbPoints, dayOf, dayStart, eyeScore, imageUrl, isChoiceList, isDay, rankFor, replay, tidyLine, weekStart, worth,
+  TIERS, addDays, addressOf, climbPoints, dayOf, dayStart, eyeScore, imageUrl, isChoiceList, isDay, rankFor, replay, tidyLine, tidyText, weekStart, worth,
 } from '../src/shared/rules.ts';
 
 describe('replaying a pack', () => {
@@ -70,6 +70,19 @@ describe('what people type', () => {
     expect(tidyLine('🐝🐝🐝', 2)).toBe('🐝🐝');
   });
 });
+
+describe('a story somebody typed', () => {
+  it('keeps its paragraphs, and nothing else that is odd', () => {
+    expect(tidyText('  One day.\r\n\n\n\tThe  next.\u202e \n \n', 600)).toBe('One day.\nThe next.');
+    expect([tidyText(' \n ', 600), tidyText(7, 600), tidyText('One\nTwo', 4), tidyText('One\nTwo', 5)]).toEqual([null, null, 'One', 'One\nT']);
+  });
+});
+
+it.each([
+  ['https://mia.example/boats', 'https://mia.example/boats'], ['mia.example', 'https://mia.example/'], [' www.mia.example/a b ', null],
+  ['http://mia.example', 'http://mia.example/'], ['mia', null], ['mia.', null], ['https://', null], ['', null], ['javascript:alert(1)', null], ['mia@mia.example', null],
+  ['https://mia%.example', null], ['https://www.wikipedia.org@mia.example', null],
+])('takes “%s” for %s when a host types it as their site', (typed, address) => expect(addressOf(typed)).toBe(address));
 
 it('only calls somebody a good judge once there is enough to go on', () => {
   expect(eyeScore(9, 9)).toBeNull();

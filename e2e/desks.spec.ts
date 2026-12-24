@@ -1,5 +1,5 @@
 import type { APIRequestContext } from '@playwright/test';
-import { DEMO, expect, test } from './play.ts';
+import { DEMO, expect, read, test } from './play.ts';
 
 const headers = { Authorization: 'Bearer e2e' };
 interface Booking { day: string; guest: { token: string; name: string } | null }
@@ -48,6 +48,66 @@ test('a host gets their day ready', async ({ page, request }, { project }) => {
   await expect(page.getByRole('dialog', { name: 'Post the five' }).getByAltText(/^Five numbered pictures/)).toBeVisible();
 });
 
+test('what a host has typed isn’t lost', async ({ page, request }, { project }) => {
+  const { token } = await book(request, 'Dana', project.name === 'phone' ? 6 : 7);
+  const desk = async () => (await request.get(`${DEMO}/api/host/${token}`)).json();
+  await page.clock.install();
+  await page.goto(`${DEMO}/host/${token}`);
+  const state = page.locator('.host-state');
+  const [about, site] = [page.getByLabel('One line about you'), page.getByLabel('Your site, if you like')];
+
+  // Not when the connection is gone for a while.
+  await page.route('**/api/host/*', (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()));
+  await about.fill('I paint boats.');
+  await page.clock.runFor(1_000);
+  await expect(state).toContainText('Not saved yet. We’ll keep trying.');
+  await page.unroute('**/api/host/*');
+  await page.clock.runFor(9_000);
+  await expect(state).toContainText('Saved');
+  expect(await desk()).toMatchObject({ about: 'I paint boats.' });
+
+  // Not because of an address that isn't finished, or comes without the part nobody types.
+  await about.fill('I paint boats and harbors.');
+  await site.fill('miachen');
+  await expect(page.getByText('That isn’t a whole address yet, so nobody gets to see it.')).toBeVisible();
+  await page.clock.runFor(1_000);
+  await expect(state).toContainText('Saved');
+  expect(await desk()).toMatchObject({ about: 'I paint boats and harbors.', url: '' });
+  await site.fill('miachen.example');
+  await page.clock.runFor(1_000);
+  await expect(state).toContainText('Saved');
+  expect(await desk()).toMatchObject({ url: 'https://miachen.example/' });
+
+  // And not by going somewhere else right after.
+  await about.fill('I paint boats, harbors and gulls.');
+  await page.getByRole('link', { name: 'Rares, home' }).click();
+  await expect(page.locator('.tile')).toHaveCount(5);
+  await expect.poll(async () => (await desk()).about).toBe('I paint boats, harbors and gulls.');
+});
+
+test('a picture that arrives after the search was closed changes nothing', async ({ page, request }, { project }) => {
+  const { token } = await book(request, 'Dana', project.name === 'phone' ? 8 : 9);
+  const [card] = await (await request.get(`${DEMO}/api/host/${token}/shelf/strange`)).json();
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route('**/api/host/*/pictures', async (route) => {
+    await held;
+    await route.fulfill({ json: card });
+  });
+  await page.goto(`${DEMO}/host/${token}`);
+  await page.getByRole('button', { name: 'Find a strange picture' }).click();
+  const dialog = page.getByRole('dialog', { name: 'A strange picture' });
+  await dialog.getByRole('textbox').fill('File:Something strange.jpg');
+  await dialog.getByRole('textbox').press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Looking…' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const answered = page.waitForResponse('**/api/host/*/pictures');
+  release();
+  await answered;
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('button', { name: 'Find a strange picture' })).toBeVisible();
+});
+
 test('a link to a day that isn’t there says so', async ({ page }) => {
   await page.goto('/host/nonsense');
   await expect(page.getByText('This link doesn’t lead to a day.')).toBeVisible();
@@ -70,7 +130,9 @@ test('the operator books hosts and sees whether it’s working', async ({ page }
   await page.getByRole('button', { name: 'Give them the day' }).click();
   const row = page.getByRole('row', { name: new RegExp(name) });
   await expect(row).toContainText('0 of 5 pictures');
-  await row.getByRole('button', { name: 'Take it back' }).click();
+  // All of a host's work would be gone, so a double click doesn't do it.
+  await row.getByRole('button', { name: 'Take it back' }).dblclick();
+  await read(page);
   await row.getByRole('button', { name: 'Yes, take it back' }).click();
   await expect(row).toHaveCount(0);
 });
