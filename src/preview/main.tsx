@@ -15,7 +15,7 @@ import type { Context } from '../server/context.ts';
 import { createCrowd } from '../server/crowd.ts';
 import type { Db } from '../server/db.ts';
 import { dayOf } from '../shared/rules.ts';
-import { App } from '../web/App.tsx';
+import { App, Notice } from '../web/App.tsx';
 import { setTransport } from '../web/api.ts';
 import { useHashes } from '../web/router.ts';
 import { createFriends } from './friends.ts';
@@ -101,6 +101,6 @@ setTransport(async (path, init) => (await opening).handle(new Request(new URL(pa
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App notice={<p className="notice">A preview: everyone else here is simulated.</p>} />
+    <App notice={<Notice>A preview: everyone else here is simulated.</Notice>} />
   </StrictMode>,
 );

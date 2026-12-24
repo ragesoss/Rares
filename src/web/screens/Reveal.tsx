@@ -216,7 +216,7 @@ function PassOn({ pack, shareUrl }: { pack: string; shareUrl: string }) {
 export function Facts({ card, own = false }: { card: Card; own?: boolean }) {
   return (
     <section className="facts">
-      <h2>{card.name}</h2>
+      {own ? <h1>{card.name}</h1> : <h2>{card.name}</h2>}
       <p className="byline">{[card.author, card.made].filter(Boolean).join(', ')}</p>
       {card.description && card.description !== card.name && <p>{card.description}</p>}
       <p className="usage">

@@ -40,6 +40,9 @@ const TABS = [
   { path: '/gallery', name: 'Gallery', Icon: Icons.Gallery, also: ['card', 'p'] },
 ] satisfies { path: string; name: string; Icon: typeof Icons.Five; also: string[] }[];
 
+/** Something to know wherever you are, just below the top. */
+export const Notice = ({ children }: { children: ReactNode }) => <aside className="notice" aria-label="Good to know">{children}</aside>;
+
 export function App({ notice }: { notice?: ReactNode }) {
   const { me, config, packs, problem } = useStore();
   const path = usePath();
@@ -136,7 +139,7 @@ export function App({ notice }: { notice?: ReactNode }) {
       <div className="site" inert={play !== null}>
         <Header path={path} />
         {notice}
-        {config?.demo && !notice && <p className="notice">A demo: everyone else here is simulated.</p>}
+        {config?.demo && !notice && <Notice>A demo: everyone else here is simulated.</Notice>}
         {problem && !me ? (
           <main className="page"><Problem message={problem} onRetry={() => void loadHello()} /></main>
         ) : !me || !config ? (

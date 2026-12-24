@@ -86,7 +86,7 @@ h2 { font: 400 1.5rem / 1.1 var(--display); text-wrap: balance; }
 h3 { font-weight: 720; font-size: 1.05rem; line-height: 1.25; }
 p { text-wrap: pretty; }
 /* Some names on Commons are one very long word. */
-h1, h2, h3, p, .keepers { overflow-wrap: anywhere; }
+h1, h2, h3, p, li, .button, .quiet, .keepers { overflow-wrap: anywhere; }
 .fine { font-size: 0.875rem; color: var(--ink-soft); }
 
 .button {

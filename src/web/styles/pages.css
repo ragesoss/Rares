@@ -63,7 +63,7 @@
 .card-page-card .card { width: min(100cqw, calc((min(74dvh, 760px) - 2 * var(--edge) - var(--strip)) * var(--r) + 2 * var(--edge))); }
 .card-page-text { display: grid; align-content: start; gap: 28px; min-width: 0; }
 .card-page-text section { display: grid; gap: 11px; }
-.card-page .facts h2 { font: 400 clamp(1.7rem, 4vw, 2.5rem) / 1.06 var(--display); }
+.card-page .facts h1 { font: 400 clamp(1.7rem, 4vw, 2.5rem) / 1.06 var(--display); }
 .card-page-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .ladder li { position: relative; display: flex; flex-wrap: wrap; gap: 0 9px; padding: 5px 0 5px 28px; }
 .ladder li::before { content: ''; position: absolute; left: 0; top: 9px; width: 16px; height: 16px; border-radius: 50%; background: var(--foil, #fff); box-shadow: 0 0 0 2px var(--ink); }
@@ -108,6 +108,11 @@
 .tier-table th { text-align: left; font-weight: 640; color: var(--ink-soft); font-size: 0.86rem; }
 .tier-table :is(th, td) { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
 .tier-table :is(th, td):nth-child(n + 3) { text-align: right; font-variant-numeric: tabular-nums; padding-right: 0; padding-left: 12px; }
+@media (max-width: 420px) {
+  .tier-table { font-size: 0.88rem; }
+  .tier-table :is(th, td) { padding-right: 6px; }
+  .tier-table :is(th, td):nth-child(n + 3) { padding-left: 6px; }
+}
 .downloads { display: grid; gap: 10px; }
 .downloads li { display: grid; }
 .about footer { display: grid; gap: 10px; padding-top: 22px; border-top: 2px solid var(--line); }
