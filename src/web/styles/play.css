@@ -1,6 +1,6 @@
 /* ── The table ─────────────────────────────────────────────────────────── */
 
-.packs-screen { flex: 1; display: grid; align-content: space-evenly; justify-items: center; gap: 18px; padding: 14px 16px 20px; width: 100%; max-width: 1180px; margin: 0 auto; }
+.packs-screen { flex: 1; overflow-x: clip; display: grid; align-content: space-evenly; justify-items: center; gap: 18px; padding: 14px 16px 20px; width: 100%; max-width: 1180px; margin: 0 auto; }
 .welcome { display: grid; gap: 12px; text-align: center; justify-items: center; }
 .welcome p { max-width: 46ch; }
 .hello { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px 22px; }
