@@ -2,7 +2,7 @@ import { type Context as Http, Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { secureHeaders } from 'hono/secure-headers';
 import { PACK_SIZE, isChoiceList, isReaction } from '../shared/rules.ts';
-import type { Config, Table } from '../shared/types.ts';
+import type { Config, Stats, Table } from '../shared/types.ts';
 import { loadCards } from './cards.ts';
 import { type Context, GameError } from './context.ts';
 import { crowned, dailyResult, dailyState, playDaily, rollOver } from './daily.ts';
@@ -248,23 +248,31 @@ export function createApp(options: AppOptions): Hono {
     );
   });
   app.get('/api/cards/:id', async (c) => c.json(cardStory(ctx, Number(c.req.param('id')), await current(c))));
-  app.get('/api/stats', (c) => c.json(stats(ctx)));
+  // Counting everything takes a moment once there is a lot of it.
+  let totals: { at: number; stats: Stats } | undefined;
+  app.get('/api/stats', (c) => {
+    if (!totals || ctx.now() - totals.at > 60_000) totals = { at: ctx.now(), stats: stats(ctx) };
+    return c.json(totals.stats);
+  });
 
   app.get('/data/:name{[a-z]+\\.csv}', (c) => {
     const name = c.req.param('name').replace(/\.csv$/, '');
+    // Each one reads a whole table, so nobody needs it every second.
+    if (!allow(`data:${options.clientAddress?.(c) ?? 'all'}`, 30, 600_000)) throw new GameError(429, 'slow', 'That’s a lot of downloads. Wait ten minutes.');
     const body = exportCsv(ctx, name);
     if (!body) return c.notFound();
     return c.body(body, 200, {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="rares-${name}.csv"`,
       'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'public, max-age=600',
     });
   });
   app.get('/daily.xml', (c) => {
     rollOver(ctx);
     return c.body(dailyFeed(ctx, origin(c)), 200, { 'Content-Type': 'application/atom+xml; charset=utf-8', 'Cache-Control': 'max-age=1800' });
   });
-  app.get('/healthz', (c) => c.json({ ok: true, cards: stats(ctx).tiers.reduce((sum, count) => sum + count, 0) }));
+  app.get('/healthz', (c) => c.json({ ok: true, cards: ctx.db.get<{ cards: number }>(`SELECT COUNT(*) AS cards FROM cards WHERE state = 'pool'`)!.cards }));
 
   // ── Reviewing reports ─────────────────────────────────────────────────────
 

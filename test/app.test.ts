@@ -177,6 +177,19 @@ describe('open data', () => {
     world.demo = true;
     expect((await start().request('https://rares.test/data/duels.csv')).status).toBe(404);
   });
+  it('lists every reaction once, however many pages that takes', async () => {
+    const fans = await Promise.all(Array.from({ length: 11 }, () => join(world)));
+    // More than one page of keeps, with page breaks falling in the middle of a card's.
+    for (const fan of fans) {
+      world.db.run(`INSERT INTO keeps (player_id, card_id, reaction, basis, at) SELECT ?, id, 'funny', 1, ? FROM cards WHERE id <= 500`, fan.id, world.now());
+    }
+    const lines = (await (await start().request('https://rares.test/data/reactions.csv')).text()).trim().split('\n').slice(1);
+    expect(lines).toHaveLength(5_500);
+    const perCard = new Map<string, number>();
+    for (const line of lines) perCard.set(line.split(',')[0]!, (perCard.get(line.split(',')[0]!) ?? 0) + 1);
+    expect(perCard.size).toBe(500);
+    expect(new Set(perCard.values())).toEqual(new Set([11]));
+  });
   it('lists cards with their record, quoted properly', async () => {
     world.db.run(`UPDATE cards SET title = 'File:A "good", one.jpg' WHERE id = 1`);
     playFor(world, await join(world), [1, 2, 3, 4, 5], 1);

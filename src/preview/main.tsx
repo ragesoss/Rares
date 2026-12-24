@@ -17,7 +17,7 @@ import { setTransport } from '../web/api.ts';
 import { useHashes } from '../web/router.ts';
 import { loadSqlite, openInBrowser } from './sqlite.ts';
 import { recall, remember } from './storage.ts';
-import { CROWD_SIZE, type PreviewCard, type Snapshot, catchUp, passTime, restore, tastes } from './world.ts';
+import { CROWD_SIZE, type PreviewCard, type Snapshot, catchUp, passTime, restore, tastes, topUp } from './world.ts';
 
 /** Filled in by the build. */
 declare const __PICTURES__: number;
@@ -45,6 +45,7 @@ async function openServer() {
   try {
     if (!saved) throw new Error('First visit');
     db = openInBrowser(sqlite, saved.file);
+    topUp(db, world.snapshot);
   } catch {
     token = undefined;
     db = openInBrowser(sqlite);

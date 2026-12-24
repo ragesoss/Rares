@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { SqlJs } from 'sql.js/dist/sql-wasm-inline.js';
 import { loadSqlite, openInBrowser } from '../src/preview/sqlite.ts';
-import { type PreviewCard, dump, passTime, restore, tastes } from '../src/preview/world.ts';
+import { type PreviewCard, dump, passTime, restore, tastes, topUp } from '../src/preview/world.ts';
 import { createCrowd } from '../src/server/crowd.ts';
 import { dailyState } from '../src/server/daily.ts';
 import type { PackRow } from '../src/server/db.ts';
@@ -93,5 +93,16 @@ describe('the game in a browser tab', () => {
     expect(me(reopened, visitor.id)).toEqual(me(tab, visitor.id));
     expect(binder(reopened, visitor.id)).toEqual(binder(tab, visitor.id));
     expect(reopened.db.all<PackRow>('SELECT * FROM packs ORDER BY rowid')).toEqual(tab.db.all<PackRow>('SELECT * FROM packs ORDER BY rowid'));
+
+    // The next edition has more pictures, some of which its own crowd has already collected.
+    const before = reopened.db.all('SELECT * FROM cards ORDER BY id');
+    addCards(made, [makeCard(9001, { theme: 'sky' }), makeCard(9002, { theme: 'sky', badge: 'featured' })]);
+    crowd.raise(9001, 3);
+    topUp(reopened.db, dump(made.db, dayOf(made.now())));
+    const after = reopened.db.all<{ id: number }>('SELECT * FROM cards ORDER BY id');
+    expect(after.filter((card) => card.id < 9000)).toEqual(before);
+    expect(after.filter((card) => card.id > 9000)).toMatchObject([
+      { id: 9001, state: 'pool', tier: 0, finder_id: null }, { id: 9002, state: 'control', tier: 0 },
+    ]);
   });
 });

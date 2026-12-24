@@ -59,13 +59,7 @@ export function goRound(ctx: Context, crowd: Crowd): void {
        ORDER BY c.state = 'pool' AND met.id IS NULL, met.ago IS NOT NULL, met.ago DESC, c.tier, (c.id * ?4) % 1009 LIMIT ?5`,
       visitor, theme, RECENT, 1 + Math.floor(random() * 1_000), count,
     ).map((row) => row.id);
-    for (const card of cards) {
-      for (const table of ['keeps', 'climbs', 'seen']) db.run(`DELETE FROM ${table} WHERE card_id = ?`, card);
-      db.run(
-        `UPDATE cards SET state = 'pool', tier = 0, tier_at = NULL, finder_id = NULL, suit = NULL,
-         upsets = 0, mulligans = 0, launch = 0 WHERE id = ?`, card,
-      );
-    }
+    for (const card of cards) forget(db, card);
     return cards;
   };
 
@@ -81,6 +75,15 @@ export function goRound(ctx: Context, crowd: Crowd): void {
       if (missing > 0) renew(theme, missing);
     }
   });
+}
+
+/** Make a card what it was before anybody saw it. */
+function forget(db: Db, card: number): void {
+  for (const table of ['keeps', 'climbs', 'seen']) db.run(`DELETE FROM ${table} WHERE card_id = ?`, card);
+  db.run(
+    `UPDATE cards SET state = CASE badge WHEN 'featured' THEN 'control' ELSE 'pool' END, tier = 0, tier_at = NULL, finder_id = NULL,
+     suit = NULL, upsets = 0, mulligans = 0, launch = 0, held_by = NULL WHERE id = ?`, card,
+  );
 }
 
 /** Other people open packs. */
@@ -132,8 +135,22 @@ export function restore(db: Db, { day, tables }: Snapshot, today: string): void 
   };
   transaction(db, () => {
     for (const [table, { columns, rows }] of Object.entries(tables)) {
-      const insert = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`;
-      for (const row of rows) db.run(insert, ...row.map((value, index) => moved(columns[index]!, value)));
+      for (const row of rows) db.run(insertInto(table, columns), ...row.map((value, index) => moved(columns[index]!, value)));
+    }
+  });
+}
+
+const insertInto = (table: string, columns: string[]) => `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`;
+
+/** A newer copy of the preview may hold more pictures. Add them to a box that is already in use. */
+export function topUp(db: Db, { tables }: Snapshot): void {
+  const { columns, rows } = tables.cards!;
+  const idOf = (row: SqlValue[]) => row[columns.indexOf('id')] as number;
+  const known = new Set(db.all<{ id: number }>('SELECT id FROM cards').map((card) => card.id));
+  transaction(db, () => {
+    for (const row of rows.filter((entry) => !known.has(idOf(entry)))) {
+      db.run(insertInto('cards', columns), ...row.map((value, index) => (columns[index] === 'finder_id' ? null : value)));
+      forget(db, idOf(row));
     }
   });
 }

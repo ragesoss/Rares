@@ -235,7 +235,7 @@ const EXPORTS: Record<string, Export> = {
     page(ctx, after) {
       const rows = ctx.db.all<CardRow & { wins: number; losses: number }>(
         `SELECT c.*,
-           (SELECT COUNT(*) FROM duels d WHERE d.winner = c.id AND d.counted = 1) AS wins,
+           (SELECT COUNT(*) FROM duels d WHERE (d.champion = c.id OR d.challenger = c.id) AND d.winner = c.id AND d.counted = 1) AS wins,
            (SELECT COUNT(*) FROM duels d WHERE (d.champion = c.id OR d.challenger = c.id) AND d.winner != c.id AND d.counted = 1) AS losses
          FROM cards c WHERE c.id > ? AND c.state NOT IN ('pulled', 'daily') AND (c.tier > 0 OR c.state = 'out')
          ORDER BY c.id LIMIT ${CHUNK}`, after,
@@ -252,13 +252,16 @@ const EXPORTS: Record<string, Export> = {
   reactions: {
     columns: ['mid', 'reaction', 'tier', 'day'],
     page(ctx, after) {
-      // Offset paging: this table has no single numeric key, and it is small.
+      // A page is a run of whole cards, however many times each was kept.
+      const { last } = ctx.db.get<{ last: number | null }>(
+        `SELECT MAX(card_id) AS last FROM (SELECT card_id FROM keeps WHERE card_id > ? ORDER BY card_id LIMIT ${CHUNK})`, after,
+      )!;
+      if (last === null) return null;
       const rows = ctx.db.all<{ card_id: number; reaction: string; basis: number; at: number }>(
         `SELECT k.card_id, k.reaction, k.basis, k.at FROM keeps k JOIN players p ON p.id = k.player_id
-         WHERE p.simulated = 0 ORDER BY k.at, k.card_id, k.player_id LIMIT ${CHUNK} OFFSET ?`, after,
+         WHERE k.card_id > ? AND k.card_id <= ? AND p.simulated = 0 ORDER BY k.card_id, k.at`, after, last,
       );
-      if (rows.length === 0) return null;
-      return { last: after + rows.length, rows: rows.map((k) => [`M${k.card_id}`, k.reaction, TIERS[k.basis]?.name, dayIn(k.at)]) };
+      return { last, rows: rows.map((k) => [`M${k.card_id}`, k.reaction, TIERS[k.basis]?.name, dayIn(k.at)]) };
     },
   },
 };

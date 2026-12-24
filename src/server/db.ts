@@ -55,6 +55,7 @@ const MIGRATIONS: string[] = [
     player_id    TEXT NOT NULL REFERENCES players(id),
     created_at   INTEGER NOT NULL
   );
+  CREATE INDEX sessions_player ON sessions(player_id);
 
   -- One row per Commons file. The id is the Commons page id.
   -- state: pool (can be dealt), out (lost a pack), final (Legendary, waiting for a Daily Five),
@@ -135,6 +136,8 @@ const MIGRATIONS: string[] = [
     counted      INTEGER NOT NULL DEFAULT 1,
     at           INTEGER NOT NULL
   );
+  CREATE INDEX duels_pack ON duels(pack_id);
+  CREATE INDEX duels_player ON duels(player_id);
   CREATE INDEX duels_champion ON duels(champion);
   CREATE INDEX duels_challenger ON duels(challenger);
   CREATE INDEX duels_day ON duels(day) WHERE day IS NOT NULL;
@@ -168,6 +171,7 @@ const MIGRATIONS: string[] = [
     at           INTEGER NOT NULL
   );
   CREATE INDEX climbs_card ON climbs(card_id);
+  CREATE INDEX climbs_player ON climbs(player_id);
 
   -- Points as they were earned. Doubles as the "while you were away" feed.
   CREATE TABLE events (
@@ -185,6 +189,7 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX events_player ON events(player_id, seen, id);
   CREATE INDEX events_week ON events(at, player_id);
+  CREATE INDEX events_by ON events(by_id) WHERE by_id IS NOT NULL;
 
   CREATE TABLE dailies (
     day          TEXT PRIMARY KEY,
@@ -205,12 +210,14 @@ const MIGRATIONS: string[] = [
     at           INTEGER NOT NULL,
     UNIQUE (card_id, player_id)
   );
+  CREATE INDEX reports_player ON reports(player_id, at);
 
   CREATE TABLE links (
     token        TEXT PRIMARY KEY,
     player_id    TEXT NOT NULL REFERENCES players(id),
     expires_at   INTEGER NOT NULL
   );
+  CREATE INDEX links_player ON links(player_id);
   `,
 ];
 
