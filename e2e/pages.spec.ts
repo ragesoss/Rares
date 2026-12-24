@@ -1,8 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { DEMO, KEPT, choose, expect, keep, openPack, sayAnything, showMe, somebody, sticksOut, test, tile } from './play.ts';
+import { DEMO, KEPT, brokenWords, choose, expect, keep, openPack, sayAnything, showMe, somebody, sticksOut, test, tile } from './play.ts';
 
-/** Nothing on this page gets in the way of anybody, and nothing sticks out at the side. */
+/** Nothing sticks out at the side, and nothing is squeezed until its words break. */
+async function fits(page: Page, where: string): Promise<void> {
+  expect.soft(await sticksOut(page), `${where} scrolls sideways`).toEqual([]);
+  expect.soft(await brokenWords(page), `${where} breaks words`).toEqual([]);
+}
+
+/** Nothing on this page gets in anybody's way, and everything has room. */
 async function check(page: Page, where: string): Promise<void> {
   await page.waitForTimeout(400);
   const { violations } = await new AxeBuilder({ page }).analyze();
@@ -12,7 +18,7 @@ async function check(page: Page, where: string): Promise<void> {
       .filter((node) => !(id === 'label-content-name-mismatch' && node.html.includes('Open ')))
       .map((node) => `${where} ${id}: ${node.target.join(' ')} ${node.any[0]?.message ?? ''}`));
   expect.soft(problems).toEqual([]);
-  expect.soft(await sticksOut(page), `${where} scrolls sideways`).toEqual([]);
+  await fits(page, where);
 }
 
 async function visit(page: Page, path: string, where = path): Promise<void> {
@@ -105,6 +111,39 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
+test('a small phone is big enough', async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const see = async (path: string) => {
+    await page.goto(DEMO + path);
+    await expect(page.getByRole('heading').first()).toBeVisible();
+    await expect(page.locator('.waiting')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    await fits(page, path);
+  };
+  await see('/');
+  await tile(page, 3).click();
+  await fits(page, 'a closer look');
+  await page.getByRole('button', { name: 'Keep this one' }).click();
+  await expect(page.locator('.round')).toHaveAttribute('data-phase', 'guessing');
+  await fits(page, 'guessing');
+  // Only the host gets a guess, so everybody else has a button in the table.
+  const { id, minds, cards } = await (await page.request.get(`${DEMO}/api/rounds/today`)).json();
+  const host = minds.find((mind: { kind: string }) => mind.kind !== 'friend');
+  await page.request.post(`${DEMO}/api/rounds/${id}/guess`, { data: { guesses: [[host.id, cards[0].id]] } });
+  await see('/');
+  await expect(page.locator('.people').getByRole('button', { name: 'Guess' }).first()).toBeVisible();
+  await page.goto(`${DEMO}/friends`);
+  await page.getByRole('link', { name: /Pretend friends/ }).click();
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  await page.waitForTimeout(300);
+  await fits(page, 'a group');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await fits(page, 'settings');
+  for (const path of ['/friends', '/days', '/packs', '/binder', '/gallery', '/finders', '/about', '/desk']) await see(path);
+});
+
 test('no name is too long for a phone', async ({ page, browser }) => {
   test.slow();
   await page.setViewportSize({ width: 360, height: 740 });
@@ -142,7 +181,7 @@ test('no name is too long for a phone', async ({ page, browser }) => {
     if (path === '/') await expect(page.locator('.people table')).toBeVisible();
     if (path !== '/about') await expect(page.getByText(long).or(page.getByAltText(long)).first()).toBeAttached();
     await page.waitForTimeout(300);
-    expect.soft(await sticksOut(page), `${path} scrolls sideways`).toEqual([]);
+    await fits(page, path);
   }
 });
 

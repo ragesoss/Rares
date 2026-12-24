@@ -92,7 +92,7 @@ h1, h2, h3, p, li, .button, .quiet, .keepers { overflow-wrap: anywhere; }
 .button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 44px; padding: 9px 20px; border-radius: 99px;
-  background: var(--ink); color: var(--table); font-weight: 680; text-decoration: none; line-height: 1.2;
+  background: var(--ink); color: var(--table); font-weight: 680; text-align: center; text-decoration: none; line-height: 1.2;
   transition: transform 0.12s, background-color 0.15s;
 }
 .button:hover { transform: translateY(-2px); }

@@ -36,6 +36,26 @@ export const sticksOut = (page: Page): Promise<string[]> =>
       .map((node) => [node.parentElement!, node].map(({ localName, classList }) => [localName, ...classList].join('.')).join(' > '));
   });
 
+/** Ordinary words cut in two. That's meant for names without end, and happens to others when something beside them takes too much room. */
+export const brokenWords = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const broken: string[] = [];
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (texts.nextNode()) {
+      const text = texts.currentNode as Text;
+      if (text.parentElement!.closest('.sr-only, .link-box')) continue;
+      for (const { 0: word, index } of text.data.matchAll(/[^\s\-–—/]+/g)) {
+        if (word.length > 14) continue;
+        range.setStart(text, index);
+        range.setEnd(text, index + word.length);
+        const lines = new Set([...range.getClientRects()].map((box) => Math.round(box.top)));
+        if (lines.size > 1) broken.push(`${text.parentElement!.localName}.${text.parentElement!.className}: ${word}`);
+      }
+    }
+    return broken;
+  });
+
 /** Somebody else, with a browser of their own. */
 export async function somebody(browser: Browser): Promise<Page> {
   const page = await (await browser.newContext({ extraHTTPHeaders: elsewhere() })).newPage();

@@ -76,6 +76,7 @@
   .round-foot .button-soft { padding-inline: 12px; font-size: 0.95rem; }
   .people tbody :is(th, td), .people thead th { padding-right: 4px; padding-left: 4px; }
   .people tbody th { gap: 9px; padding-left: 0; }
+.people td .button { overflow-wrap: normal; padding-inline: 14px; }
 }
 @media (max-width: 400px) { .lately li:nth-child(5) { display: none; } }
 @media (max-width: 380px) { .round-foot .button svg { display: none; } }
@@ -128,7 +129,7 @@
 .people thead th { padding: 0 8px 8px; text-align: left; font-weight: 600; font-size: 0.9rem; line-height: 1.2; color: var(--ink-soft); }
 .people tbody :is(th, td) { height: 74px; padding: 6px 8px; text-align: left; }
 .people tbody tr + tr :is(th, td) { border-top: 1px solid var(--line); }
-.people tbody th { display: flex; align-items: center; gap: 12px; padding-left: 0; font-weight: 700; font-size: 1.08rem; line-height: 1.15; overflow-wrap: anywhere; }
+.people tbody th { display: flex; align-items: center; gap: 12px; min-width: 118px; padding-left: 0; font-weight: 700; font-size: 1.08rem; line-height: 1.15; overflow-wrap: anywhere; }
 .said { display: flex; flex-wrap: wrap; gap: 16px 24px; padding: 4px 0 4px 7px; }
 .said li { display: flex; align-items: center; gap: 13px; font-weight: 700; font-size: 1.08rem; }
 .not-yet { display: grid; line-height: 1.25; }

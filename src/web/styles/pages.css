@@ -113,6 +113,8 @@
   .tier-table :is(th, td) { padding-right: 6px; }
   .tier-table :is(th, td):nth-child(n + 3) { padding-left: 6px; }
 }
+/* The names will do where five stars don't fit. */
+@media (max-width: 350px) { .tier-table .tier-mark { display: none; } .tier-table .tier-badge { padding-inline: 10px; } }
 .downloads { display: grid; gap: 10px; }
 .downloads li { display: grid; }
 .about footer { display: grid; gap: 10px; padding-top: 22px; border-top: 2px solid var(--line); }

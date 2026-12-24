@@ -12,6 +12,7 @@
 .lead-text { font-size: 1.15rem; }
 
 .group > header { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 20px; max-width: none; }
+.group > header .quiet { flex: none; }
 .members ul { display: flex; flex-wrap: wrap; gap: 16px 18px; }
 .members li { display: grid; justify-items: center; gap: 3px; width: 78px; text-align: center; line-height: 1.2; }
 .members .disc { margin-bottom: 4px; }
@@ -38,7 +39,7 @@
 .group-days .crew { position: absolute; left: 0; right: 0; bottom: 0; justify-content: center; }
 .group-days .crew .disc + .disc { margin-left: -9px; }
 .take-out { display: grid; gap: 6px; }
-.take-out li { display: flex; align-items: center; gap: 10px; }
+.take-out li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .take-out li > :last-child { margin-left: auto; }
 
 @media (min-width: 1000px) {
