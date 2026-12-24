@@ -316,6 +316,20 @@ export const MIGRATIONS: readonly string[] = [
   DROP INDEX packs_day;
   CREATE INDEX packs_date ON packs((played_at - 28800000) / 86400000, id);
   `,
+  `
+  -- Where a player's public page is, under the made-up name. It isn't the id that friends' browsers are
+  -- told, or a nickname would lead to that page and to everything on it.
+  ALTER TABLE players ADD COLUMN page TEXT;
+  UPDATE players SET page = lower(hex(randomblob(8)));
+  CREATE UNIQUE INDEX players_page ON players(page);
+
+  -- A day's votes are counted whenever somebody looks at the answers, so this has all it takes to do that.
+  CREATE INDEX packs_votes ON packs(day, kept_id, counted, played_at, player_id) WHERE day IS NOT NULL;
+
+  -- The open data only has a row for each pack, not for each go at a day's five.
+  DROP INDEX packs_date;
+  CREATE INDEX packs_date ON packs((played_at - 28800000) / 86400000, id) WHERE day IS NULL;
+  `,
 ];
 
 export function migrate(db: Db): void {
@@ -367,6 +381,8 @@ export type CardState = 'pool' | 'out' | 'final' | 'control' | 'daily' | 'crowne
 
 export interface PlayerRow {
   id: string;
+  /** Where their public page is. */
+  page: string;
   name: string;
   wm_id: string | null;
   wm_name: string | null;

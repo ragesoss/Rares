@@ -4,11 +4,11 @@
  * a word about the pictures or what anybody else did. Then you guess. Only after that does the server
  * give away what others kept, and only those you've had your guess at.
  */
-import { MIN_LOOK_MS, type Reaction, TIER, addDays, dayOf, dayStart, isDay } from '../shared/rules.ts';
+import { KEEP_POINTS, MIN_LOOK_MS, type Reaction, TIER, addDays, dayOf, dayStart, isDay } from '../shared/rules.ts';
 import type { Answers, BlindCard, Face, Mind, News, PastDay, Round, RoundCard } from '../shared/types.ts';
 import { type CardWithFinder, loadCards, parseIds, toBlind, toCard } from './cards.ts';
 import { type Context, GameError, randomId } from './context.ts';
-import { hostOf, notesOf, numberOf, rollOver, tally } from './daily.ts';
+import { ON_THE_DAY, hostOf, notesOf, numberOf, rollOver, tally } from './daily.ts';
 import { type DailyRow, type GuessRow, type PackRow, type PlayerRow, transaction } from './db.ts';
 import { awayAmong, matesOf } from './groups.ts';
 import { climb, isRushed, keep } from './packs.ts';
@@ -75,7 +75,7 @@ export function round(ctx: Context, player: PlayerRow, id: string): Round {
   const kept = mine?.kept_id ?? null;
   const cards = cardsOf(ctx, place);
   const notes = day ? notesOf(day) : {};
-  const minds = kept === null ? [] : readings(ctx, player, place);
+  const minds = kept === null ? [] : readings(ctx, player, place, cards);
   // A round of your own with nobody to guess has nothing to wait for.
   const done = kept !== null && (mine!.guessed_at !== null || minds.length === 0);
   return {
@@ -105,12 +105,14 @@ const ready = (ctx: Context, day: string, ids: readonly string[]): Face[] =>
     )
     .map(faceOf);
 
+/** What a player has said in a round, by who it was about. */
+const guessesIn = (ctx: Context, place: Place, playerId: string): Map<string, GuessRow> =>
+  new Map(ctx.db.all<GuessRow>('SELECT * FROM guesses WHERE round = ? AND player_id = ?', place.id, playerId).map((row) => [row.about, row]));
+
 /** Everybody there is to guess in a round, with what the player said and, where that's allowed, what they kept. */
-function readings(ctx: Context, player: PlayerRow, place: Place): Mind[] {
+function readings(ctx: Context, player: PlayerRow, place: Place, cards: readonly CardWithFinder[]): Mind[] {
   const { db } = ctx;
-  const said = new Map(
-    db.all<GuessRow>('SELECT * FROM guesses WHERE round = ? AND player_id = ?', place.id, player.id).map((row) => [row.about, row]),
-  );
+  const said = guessesIn(ctx, place, player.id);
   const mates = matesOf(ctx, player.id);
   const friends = new Map<string, PlayerRow>();
   const add = (person: PlayerRow | null | undefined) => {
@@ -125,10 +127,12 @@ function readings(ctx: Context, player: PlayerRow, place: Place): Mind[] {
     db
       .all<{ player_id: string; kept_id: number; played_at: number }>(
         `SELECT player_id, kept_id, played_at FROM packs
-         WHERE (day = ?1 OR id = ?1) AND kept_id IS NOT NULL AND player_id IN (SELECT value FROM json_each(?2))`, place.id, ids,
+         WHERE ${place.day ? 'day' : 'id'} = ? AND kept_id IS NOT NULL AND player_id IN (SELECT value FROM json_each(?))`, place.id, ids,
       )
       .map((row) => [row.player_id, row]),
   );
+  // Nobody can get it right when what somebody kept is no longer on the table.
+  const onTable = (kept: number | null | undefined) => cards.some((card) => card.id === kept);
   const thoughts = new Map(
     db
       .all<{ player_id: string; card_id: number }>(
@@ -154,8 +158,8 @@ function readings(ctx: Context, player: PlayerRow, place: Place): Mind[] {
   // Whoever hasn't played a day that is over may never do so, and neither may somebody who has stayed away for days.
   const away = awayAmong(ctx, mates);
   const expected = (friend: PlayerRow) => place.day && !place.day.closed && !away.has(friend.id);
-  const people = [...friends.values()]
-    .filter((friend) => picks.has(friend.id) || said.has(friend.id) || expected(friend))
+  const everybody = [...friends.values()]
+    .filter((friend) => said.has(friend.id) || (picks.has(friend.id) ? onTable(picks.get(friend.id)!.kept_id) : expected(friend)))
     .map((friend): Mind => ({
       ...faceOf(friend),
       kind: 'friend',
@@ -166,39 +170,45 @@ function readings(ctx: Context, player: PlayerRow, place: Place): Mind[] {
     }))
     .sort((a, b) =>
       Number(b.id === place.from?.id) - Number(a.id === place.from?.id) || Number(b.chosen) - Number(a.chosen) ||
-      (picks.get(a.id)?.played_at ?? 0) - (picks.get(b.id)?.played_at ?? 0) || a.name.localeCompare(b.name))
-    .slice(0, MOST_MINDS);
+      (picks.get(a.id)?.played_at ?? 0) - (picks.get(b.id)?.played_at ?? 0) || a.name.localeCompare(b.name));
+  // Those who have been guessed stay, whoever else turns up.
+  let room = MOST_MINDS - everybody.filter((mind) => mind.guess !== null).length;
+  const people = everybody.filter((mind) => mind.guess !== null || room-- > 0);
   if (!place.day) return people;
 
   // Whoever sent the link comes first, then the host, then everybody else.
   const sender = people[0]?.id === place.from?.id ? people.splice(0, 1) : [];
   const host = hostOf(place.day);
   const about = host.kind === 'crowd' ? 'crowd' : 'host';
+  const truth = about === 'host' ? place.day.kept_id : place.day.winner_id;
   // A day that ended without a favourite has none to guess.
-  if (about === 'crowd' && place.day.closed && place.day.winner_id === null) return [...sender, ...people];
+  if (!said.has(about) && (place.day.closed || about === 'host') && !onTable(truth)) return [...sender, ...people];
   const leading: Mind = {
     id: about,
     name: host.name,
     colour: 0,
     kind: about,
-    chosen: about === 'host' || place.day.winner_id !== null,
-    ...answer(about, about === 'host' ? place.day.kept_id : place.day.winner_id),
+    chosen: truth !== null,
+    ...answer(about, truth),
     lately: earlierDays(ctx, before, host.kind),
     ofYou: null,
   };
   return [...sender, leading, ...people];
 }
 
-/** How often a player has been right about each person, in all their other rounds. */
+/**
+ * How often a player has been right about each person, in all their other rounds. What people kept gets
+ * around once a day is over, so a guess made after that is for fun.
+ */
 function recordsOf(ctx: Context, playerId: string, except: string): Map<string, { right: number; of: number }> {
   const rows = ctx.db.all<{ about: string; right: number; of: number }>(
     `SELECT g.about, SUM(g.card_id = k.kept_id) AS right, COUNT(*) AS of
      FROM guesses g JOIN packs k ON k.player_id = g.about AND (k.day = g.round OR k.id = g.round)
-     WHERE g.player_id = ?1 AND g.card_id IS NOT NULL AND g.round != ?2 AND k.kept_id IS NOT NULL GROUP BY g.about
+     WHERE g.player_id = ?1 AND g.card_id IS NOT NULL AND g.round != ?2 AND k.kept_id IS NOT NULL AND (k.day IS NULL OR ${ON_THE_DAY('g.at', 'g.round')}) GROUP BY g.about
      UNION ALL
      SELECT g.about, SUM(g.card_id = CASE g.about WHEN 'host' THEN d.kept_id ELSE d.winner_id END), COUNT(*)
      FROM guesses g JOIN dailies d ON d.day = g.round AND CASE g.about WHEN 'host' THEN d.kept_id ELSE d.winner_id END IS NOT NULL
-     WHERE g.player_id = ?1 AND g.about IN ('host', 'crowd') AND g.card_id IS NOT NULL AND g.round != ?2 GROUP BY g.about`,
+     WHERE g.player_id = ?1 AND g.about IN ('host', 'crowd') AND g.card_id IS NOT NULL AND g.round != ?2 AND ${ON_THE_DAY('g.at', 'g.round')} GROUP BY g.about`,
     playerId, except,
   );
   return new Map(rows.map(({ about, right, of }) => [about, { right, of }]));
@@ -253,9 +263,13 @@ function withKinds(ctx: Context, picks: readonly { day: string; card: number }[]
 function answers(ctx: Context, player: PlayerRow, place: Place, mine: PackRow, cards: readonly CardWithFinder[]): Answers {
   const { db } = ctx;
   const notes = place.day ? notesOf(place.day) : {};
-  const others = place.pack ? openers(ctx, place.pack).filter((opener) => opener.id !== player.id && opener.id !== place.from?.id) : [];
-  const { plays, keeps } = place.day ? tally(ctx, place.day.day, cards) : votes(ctx, place.pack!);
-  const said = db.all<{ card: number; times: number }>(
+  const mates = matesOf(ctx, player.id).map((mate) => mate.id);
+  const said = guessesIn(ctx, place, player.id);
+  // Somebody turns up, and one of the totals goes up by one: that would be as good as telling. So whoever there is to guess only joins in once they've been guessed.
+  const askable = [...(place.day ? mates : []), ...(place.from && place.from.id !== player.id ? [place.from.id] : [])];
+  const untold = place.day?.closed ? [] : askable.filter((id) => !said.has(id));
+  const { plays, keeps } = place.day ? tally(ctx, place.day.day, cards, untold) : votes(ctx, place.pack!, untold);
+  const thought = db.all<{ card: number; times: number }>(
     `SELECT card_id AS card, COUNT(*) AS times FROM guesses WHERE round = ? AND about = ? AND card_id IS NOT NULL
      GROUP BY card_id ORDER BY times DESC`, place.id, player.id,
   );
@@ -263,7 +277,7 @@ function answers(ctx: Context, player: PlayerRow, place: Place, mine: PackRow, c
   return {
     closed: place.day?.closed === 1,
     plays,
-    leader: truth
+    leader: truth && cards.some((card) => card.id === truth)
       ? db.get<{ of: number; right: number }>(
           `SELECT COUNT(*) AS of, COALESCE(SUM(card_id = ?), 0) AS right FROM guesses WHERE round = ? AND about = ? AND card_id IS NOT NULL`,
           truth, place.id, hostOf(place.day!).kind === 'crowd' ? 'crowd' : 'host',
@@ -279,27 +293,28 @@ function answers(ctx: Context, player: PlayerRow, place: Place, mine: PackRow, c
       share: plays === 0 ? 0 : (keeps.get(card.id) ?? 0) / plays,
     })),
     readers: {
-      of: said.reduce((sum, row) => sum + row.times, 0),
-      right: said.find((row) => row.card === mine.kept_id)?.times ?? 0,
-      said,
+      of: thought.reduce((sum, row) => sum + row.times, 0),
+      right: thought.find((row) => row.card === mine.kept_id)?.times ?? 0,
+      said: thought,
     },
-    others,
+    others: place.pack ? openers(ctx, place.pack, mates.filter((id) => id !== place.from?.id)) : [],
     link: mine.id,
   };
 }
 
-/** Everyone who opened a pack that was passed on, and what they kept. */
-const openers = (ctx: Context, pack: PackRow): (Face & { kept: number })[] =>
+/** Which of these people opened a pack that was passed on, and what they kept. */
+const openers = (ctx: Context, pack: PackRow, ids: readonly string[]): (Face & { kept: number })[] =>
   ctx.db
     .all<PlayerRow & { kept_id: number }>(
       `SELECT p.*, k.kept_id FROM packs k JOIN players p ON p.id = k.player_id
-       WHERE (k.id = ?1 OR k.origin = ?1) AND k.kept_id IS NOT NULL AND p.gone = 0 ORDER BY k.played_at LIMIT 100`, pack.id,
+       WHERE k.origin = ? AND k.kept_id IS NOT NULL AND p.id IN (SELECT value FROM json_each(?)) ORDER BY k.played_at`, pack.id, JSON.stringify(ids),
     )
     .map((row) => ({ ...faceOf(row), kept: row.kept_id }));
 
-function votes(ctx: Context, pack: PackRow): { plays: number; keeps: Map<number, number> } {
+function votes(ctx: Context, pack: PackRow, without: readonly string[]): { plays: number; keeps: Map<number, number> } {
   const rows = ctx.db.all<{ kept_id: number; keeps: number }>(
-    'SELECT kept_id, COUNT(*) AS keeps FROM packs WHERE (id = ?1 OR origin = ?1) AND kept_id IS NOT NULL GROUP BY kept_id', pack.id,
+    `SELECT kept_id, COUNT(*) AS keeps FROM packs
+     WHERE (id = ?1 OR origin = ?1) AND kept_id IS NOT NULL AND player_id NOT IN (SELECT value FROM json_each(?2)) GROUP BY kept_id`, pack.id, JSON.stringify(without),
   );
   return { plays: rows.reduce((sum, row) => sum + row.keeps, 0), keeps: new Map(rows.map((row) => [row.kept_id, row.keeps])) };
 }
@@ -325,7 +340,9 @@ export function keepOne(ctx: Context, player: PlayerRow, id: string, { card: cho
     }
     const five = cardsOf(ctx, place);
     if (cards && cards.join() !== five.map((card) => card.id).join()) {
-      throw new GameError(409, 'changed', 'One of those pictures was just pulled from play, so the five have changed. Have another look.');
+      throw five.some((card) => cards.includes(card.id))
+        ? new GameError(409, 'changed', 'One of those pictures was just pulled from play, so the five have changed. Have another look.')
+        : new GameError(409, 'changed', 'A new day began while you were looking. Here are its five.');
     }
     const card = five.find((entry) => entry.id === chosen);
     if (!card) throw new GameError(400, 'card', 'That isn’t one of the five.');
@@ -344,8 +361,8 @@ function keepFromDay(ctx: Context, player: PlayerRow, row: DailyRow, card: CardW
   );
   for (const id of parseIds(row.cards)) db.run('INSERT OR IGNORE INTO seen (player_id, card_id) VALUES (?, ?)', player.id, id);
   // A basis of Mythic means that winning the day pays its flat bonus, and not the climb as well.
-  keep(ctx, player, card, null, TIER.mythic, row.day);
   // A day that is over can still be played, for the fun of it and for whoever sent the link. It counts for nothing else.
+  keep(ctx, player, card, null, TIER.mythic, row.day, row.closed ? 0 : KEEP_POINTS);
   if (row.closed) return;
   const streak = player.last_daily === addDays(row.day, -1) ? player.streak + 1 : 1;
   db.run('UPDATE players SET last_daily = ?, streak = ? WHERE id = ?', row.day, streak, player.id);
@@ -395,10 +412,12 @@ export function guess(ctx: Context, player: PlayerRow, id: string, guesses: read
     const place = find(ctx, id);
     const mine = playOf(ctx, place, player.id);
     if (!mine?.kept_id) throw new GameError(409, 'first', 'Keep one yourself first. Then you get to guess.');
-    const five = parseIds(mine.cards);
-    const asked = new Set(readings(ctx, player, place).filter((mind) => mind.guess === null).map((mind) => mind.id));
+    const cards = cardsOf(ctx, place);
+    // One may have been replaced since. The page they're guessing on shows the five from before or after that.
+    const known = new Set([...parseIds(mine.cards), ...cards.map((card) => card.id)]);
+    const asked = new Set(readings(ctx, player, place, cards).filter((mind) => mind.guess === null).map((mind) => mind.id));
     for (const [about, card] of guesses) {
-      if (card !== null && !five.includes(card)) throw new GameError(400, 'card', 'That isn’t one of the five.');
+      if (card !== null && !known.has(card)) throw new GameError(400, 'card', 'That isn’t one of the five.');
       if (!asked.has(about)) continue;
       ctx.db.run('INSERT OR IGNORE INTO guesses (round, player_id, about, card_id, at) VALUES (?, ?, ?, ?, ?)', place.id, player.id, about, card, ctx.now());
     }
@@ -410,15 +429,15 @@ export function guess(ctx: Context, player: PlayerRow, id: string, guesses: read
 /** What came of guesses in other rounds since the player last looked: people who played later, days that ended. */
 function news(ctx: Context, player: PlayerRow, except: string): News[] {
   const rows = ctx.db.all<GuessRow & { kept: number }>(
-    `SELECT g.*, CASE g.about WHEN 'host' THEN d.kept_id WHEN 'crowd' THEN d.winner_id ELSE k.kept_id END AS kept
-     FROM guesses g LEFT JOIN dailies d ON d.day = g.round LEFT JOIN packs k ON k.player_id = g.about AND (k.day = g.round OR k.id = g.round)
-     WHERE g.player_id = ? AND g.round != ? AND g.told = 0 AND g.card_id IS NOT NULL AND kept IS NOT NULL
-     ORDER BY g.round DESC, g.id LIMIT 12`, player.id, except,
+    `SELECT n.* FROM (
+       SELECT g.*, CASE g.about WHEN 'host' THEN d.kept_id WHEN 'crowd' THEN d.winner_id ELSE k.kept_id END AS kept
+       FROM guesses g LEFT JOIN dailies d ON d.day = g.round LEFT JOIN packs k ON k.player_id = g.about AND (k.day = g.round OR k.id = g.round)
+       WHERE g.player_id = ? AND g.round != ? AND g.told = 0 AND g.card_id IS NOT NULL) n
+     JOIN cards a ON a.id = n.card_id AND a.state != 'pulled' JOIN cards b ON b.id = n.kept AND b.state != 'pulled'
+     ORDER BY n.round DESC, n.id LIMIT 12`, player.id, except,
   );
   const cards = new Map(
-    loadCards(ctx, rows.flatMap((row) => [row.card_id!, row.kept]))
-      .filter((card) => card.state !== 'pulled')
-      .map((card): [number, BlindCard] => [card.id, toBlind(ctx, card)]),
+    loadCards(ctx, rows.flatMap((row) => [row.card_id!, row.kept])).map((card): [number, BlindCard] => [card.id, toBlind(ctx, card)]),
   );
   return rows.flatMap((row): News[] => {
     const [said, kept] = [cards.get(row.card_id!), cards.get(row.kept)];

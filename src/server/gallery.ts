@@ -77,8 +77,8 @@ export function cardStory(ctx: Context, id: number, viewer: PlayerRow | null): C
       )
       .map((entry) => [entry.reaction, entry.votes]),
   ) as Partial<Record<Reaction, number>>;
-  const climbs = ctx.db.all<{ tier: number; at: number; day: string | null; player_id: string | null; name: string | null }>(
-    `SELECT l.tier, l.at, l.day, l.player_id, p.name FROM climbs l LEFT JOIN players p ON p.id = l.player_id
+  const climbs = ctx.db.all<{ tier: number; at: number; day: string | null; page: string | null; name: string | null }>(
+    `SELECT l.tier, l.at, l.day, p.page, p.name FROM climbs l LEFT JOIN players p ON p.id = l.player_id
      WHERE l.card_id = ? ORDER BY l.id`, id,
   );
   return {
@@ -89,7 +89,7 @@ export function cardStory(ctx: Context, id: number, viewer: PlayerRow | null): C
       tier: step.tier,
       at: step.at,
       day: step.day,
-      by: step.player_id ? { id: step.player_id, name: step.name ?? 'Somebody' } : null,
+      by: step.page && step.name ? { id: step.page, name: step.name } : null,
     })),
     categories: JSON.parse(row.categories) as string[],
     usedOn: JSON.parse(row.used_on) as CardStory['usedOn'],
@@ -107,9 +107,6 @@ export function stats(ctx: Context): Stats {
   );
   return {
     players: totals.players,
-    days: ctx.db.get<{ days: number }>(
-      `SELECT COUNT(*) AS days FROM packs k JOIN players p ON p.id = k.player_id WHERE k.day IS NOT NULL AND k.kept_id IS NOT NULL ${ctx.demo ? '' : 'AND p.simulated = 0'}`,
-    )!.days,
     packs: totals.packs,
     duels: ctx.db.get<{ duels: number }>('SELECT COUNT(*) AS duels FROM duels WHERE counted = 1')!.duels,
     looked: ctx.db.get<{ looked: number }>(

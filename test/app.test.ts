@@ -648,9 +648,9 @@ describe('Wikimedia sign-in', () => {
     const after = await visitor.json<Table>('/api/table');
     // The account is theirs to use. The name on the cards stays made up until they say otherwise.
     expect(after.me).toMatchObject({ id: me.id, name: me.name, wikimedia: 'Example user', ownName: false });
-    expect(JSON.stringify(await visitor.json(`/api/players/${me.id}`))).not.toContain('Example user');
+    expect(JSON.stringify(await visitor.json(`/api/players/${me.page}`))).not.toContain('Example user');
     expect(await visitor.json('/api/me/name/wikimedia', { body: {} })).toMatchObject({ name: 'Example user', ownName: true });
-    expect(await visitor.json(`/api/players/${me.id}`)).toMatchObject({ player: { name: 'Example user' } });
+    expect(await visitor.json(`/api/players/${me.page}`)).toMatchObject({ player: { name: 'Example user' } });
   });
   it('refuses a callback that did not start here', async () => {
     const visitor = browser(start({ wikimedia }));

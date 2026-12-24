@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { addCards } from '../src/server/cards.ts';
 import type { PlayerRow } from '../src/server/db.ts';
 import { cardStory, pull, report } from '../src/server/gallery.ts';
-import { joinGroup, leaveGroup } from '../src/server/groups.ts';
+import { joinGroup, leaveGroup, makeGroup } from '../src/server/groups.ts';
 import { dealTable, playPack } from '../src/server/packs.ts';
 import { binder, feed, forget, me, mergePlayers } from '../src/server/players.ts';
-import { guess, hasFinished, pastDays, told } from '../src/server/rounds.ts';
+import { guess, hasFinished, keepOne, pastDays, told } from '../src/server/rounds.ts';
 import { dayOf } from '../src/shared/rules.ts';
 import type { Mind, Round } from '../src/shared/types.ts';
 import {
@@ -349,7 +349,14 @@ describe('a pack that was passed on', () => {
     friend = await join(world);
   });
 
+  /** Only people in a group with them see each other's names. */
+  const befriend = () => {
+    const code = makeGroup(world, sender, 'The two of us');
+    joinGroup(world, friend, code);
+  };
+
   it('is a round about whoever sent it', () => {
+    befriend();
     playFor(world, sender, FIVE, 2);
     const id = pack();
     expect(look(world, friend, id)).toMatchObject({ id, day: null, number: null, host: null, from: { id: sender.id }, mine: null, news: [] });
@@ -385,13 +392,16 @@ describe('a pack that was passed on', () => {
     expect(card(world, control)).toMatchObject({ state: 'control', tier: 0 });
   });
 
-  it('tells the sender who opened it, without points', () => {
+  it('tells the sender that somebody opened it, without points', () => {
     playFor(world, sender, FIVE, 2);
     const id = pack();
     const before = me(world, sender.id).points;
     open(friend, id, 4);
     expect(me(world, sender.id)).toMatchObject({ unseen: 1, friends: 1, points: before });
-    expect(feed(world, sender)).toMatchObject([{ kind: 'friend', card: { id: 4 }, by: { name: friend.name }, pack: id, points: 0 }]);
+    expect(feed(world, sender)).toMatchObject([{ kind: 'friend', card: { id: 4 }, by: null, pack: id, points: 0 }]);
+    // Who it was is for friends to know.
+    befriend();
+    expect(feed(world, sender)).toMatchObject([{ kind: 'friend', by: { id: friend.id, name: friend.name } }]);
   });
 
   it('leads a copy back to the first one', async () => {
@@ -482,4 +492,95 @@ it('fills a round with pictures that come with a description for those who can�
   world = hostedWorld(1);
   addCards(world, []);
   expect(look(world, await join(world)).cards.map((entry) => entry.alt)).toEqual([101, 102, 103, 104, 105].map((id) => `Alt ${id}`));
+});
+
+describe('a picture that is pulled in the middle of the day', () => {
+  const spare = () => {
+    world = hostedWorld(2);
+    world.db.run(`UPDATE cards SET tier = 2, suit = 'moving' WHERE id = 9001`);
+  };
+
+  it('leaves its substitute to be guessed like any other', async () => {
+    spare();
+    const { people: [ann, bob, cat] } = await friends(world, 'Ann', 'Bob', 'Cat');
+    keepCard(world, ann!, 101);
+    pull(world, 104);
+    keepCard(world, bob!, 9001);
+    keepCard(world, cat!, 105);
+    const round = say(ann!, [['host', 102], [bob!.id, 9001], [cat!.id, 105]]);
+    expect(round.minds.map((entry) => [entry.guess, entry.kept])).toEqual([[102, 102], [9001, 9001], [105, 105]]);
+  });
+
+  it('is no longer a question for those who haven’t guessed yet', async () => {
+    spare();
+    const { people: [ann, bob, cat] } = await friends(world, 'Ann', 'Bob', 'Cat');
+    keepCard(world, bob!, 104);
+    keepCard(world, cat!, 101);
+    say(cat!, [[bob!.id, 104]]);
+    pull(world, 104);
+    expect(keepCard(world, ann!, 101).minds.map((entry) => entry.name)).toEqual(['', 'Cat']);
+    // Somebody who had said so keeps their answer.
+    expect(mind(look(world, cat!), bob!.id)).toMatchObject({ guess: 104, kept: 104 });
+  });
+
+  it('isn’t held against anybody who plays that day later on', async () => {
+    spare();
+    const { people: [ann, bob] } = await friends(world, 'Ann', 'Bob');
+    keepCard(world, bob!, 104);
+    const day = today();
+    world.advance(DAY);
+    look(world, ann!);
+    pull(world, 102);
+    pull(world, 104);
+    // The host's pick and Bob's are both gone, so there is nobody left to guess.
+    expect(keepCard(world, ann!, 101, day)).toMatchObject({ minds: [], cards: [{ id: 101 }, { id: 103 }, { id: 105 }] });
+  });
+});
+
+it('says why a page left open overnight has other pictures now', async () => {
+  world = hostedWorld(2);
+  const player = await join(world);
+  const cards = look(world, player).cards.map((entry) => entry.id);
+  world.advance(DAY);
+  expect(() => keepOne(world, reload(world, player), 'today', { card: 101, ms: 9_000, cards })).toThrow(/new day/);
+});
+
+it('has room for news behind any number of pulled pictures', async () => {
+  world = hostedWorld(2);
+  const { people } = await friends(world, 'Ann', ...Array.from({ length: 14 }, (_, index) => `P${index}`));
+  const [ann, ...others] = people as [PlayerRow, ...PlayerRow[]];
+  keepCard(world, ann, 101);
+  say(ann, [...others.map((person): [string, number] => [person.id, 104]), ['host', 105]]);
+  others.slice(0, 13).forEach((person) => void keepCard(world, person, 103));
+  keepCard(world, others[13]!, 104);
+  told(world, ann, [[today(), 'host']]);
+  world.advance(DAY);
+  look(world, ann);
+  pull(world, 103);
+  expect(look(world, ann).news).toMatchObject([{ who: { name: 'P13' }, guess: { id: 104 }, kept: { id: 104 } }]);
+});
+
+it('never drops somebody who has been guessed, however many friends there are', async () => {
+  world = hostedWorld(2);
+  const first = await friends(world, 'Ann', ...Array.from({ length: 19 }, (_, index) => `A${index}`));
+  const ann = first.people[0]!;
+  keepCard(world, ann, 101);
+  say(ann, first.people.slice(1).map((person): [string, number] => [person.id, 104]));
+  // A second group, and all of them play before anybody in the first one does.
+  const second = await friends(world, ...Array.from({ length: 19 }, (_, index) => `B${index}`));
+  joinGroup(world, reload(world, ann), second.code);
+  second.people.forEach((person) => void keepCard(world, person, 105));
+  const names = look(world, ann).minds.map((entry) => entry.name);
+  for (const person of first.people.slice(1)) expect(names).toContain(person.nickname);
+});
+
+it('gives nothing for days that were over already, neither points nor a place on the week’s board', async () => {
+  world = hostedWorld(3);
+  const [early, late] = [await join(world), await join(world)];
+  keepCard(world, early, 101);
+  const day = today();
+  world.advance(DAY);
+  keepCard(world, late, 101, day);
+  expect(me(world, late.id)).toMatchObject({ points: 0, kept: 1 });
+  expect(me(world, early.id)).toMatchObject({ points: 1, kept: 1 });
 });

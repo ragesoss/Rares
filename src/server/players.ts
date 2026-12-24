@@ -3,8 +3,9 @@ import type { BinderCard, Face, FeedEvent, Leader, Me, Profile } from '../shared
 import type { Reaction } from '../shared/rules.ts';
 import { CARD_COLUMNS, CARD_FROM, type CardWithFinder, loadCards, toCard } from './cards.ts';
 import { type Context, GameError, randomId, sha256 } from './context.ts';
+import { ON_THE_DAY } from './daily.ts';
 import { type PlayerRow, transaction } from './db.ts';
-import { leaveAll, mergeMembers } from './groups.ts';
+import { leaveAll, matesOf, mergeMembers } from './groups.ts';
 import { inventName } from './names.ts';
 
 export function createPlayer(ctx: Context, options: { simulated?: boolean } = {}): PlayerRow {
@@ -12,8 +13,8 @@ export function createPlayer(ctx: Context, options: { simulated?: boolean } = {}
     const id = randomId(10);
     const name = inventName(ctx.random, (candidate) => nameTaken(ctx, candidate));
     ctx.db.run(
-      'INSERT INTO players (id, name, simulated, colour, created_at) VALUES (?, ?, ?, ?, ?)',
-      id, name, options.simulated ? 1 : 0, Math.floor(ctx.random() * COLOURS), ctx.now(),
+      'INSERT INTO players (id, page, name, simulated, colour, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      id, randomId(10), name, options.simulated ? 1 : 0, Math.floor(ctx.random() * COLOURS), ctx.now(),
     );
     return playerById(ctx, id)!;
   });
@@ -47,6 +48,10 @@ export async function authenticate(ctx: Context, token: string | undefined): Pro
 
 export const playerById = (ctx: Context, id: string): PlayerRow | undefined =>
   ctx.db.get<PlayerRow>('SELECT * FROM players WHERE id = ?', id);
+
+/** Whose public page this is, if anybody's. */
+export const playerAt = (ctx: Context, page: string): PlayerRow | undefined =>
+  ctx.db.get<PlayerRow>('SELECT * FROM players WHERE page = ? AND gone = 0', page);
 
 /** What friends see. Somebody who hasn't said what theirs call them goes by the made-up name. */
 export const faceOf = (player: PlayerRow): Face => ({ id: player.id, name: player.nickname ?? player.name, colour: player.colour });
@@ -82,6 +87,7 @@ export function me(ctx: Context, id: string): Me {
   )!;
   return {
     id: player.id,
+    page: player.page,
     name: player.name,
     wikimedia: player.wm_name,
     ownName: player.own_name === 1,
@@ -120,17 +126,18 @@ export function goByOwnName(ctx: Context, player: PlayerRow): string {
 /** What happened to this player's cards since they last looked. */
 export function feed(ctx: Context, player: PlayerRow): FeedEvent[] {
   const events = ctx.db.all<{
-    id: number; kind: FeedEvent['kind']; card_id: number; tier: number; points: number; at: number;
-    by_id: string | null; by_name: string | null; pack_id: string | null;
+    id: number; kind: FeedEvent['kind']; card_id: number; tier: number; points: number; at: number; by_id: string | null; pack_id: string | null;
   }>(
-    `SELECT e.*, p.name AS by_name FROM events e JOIN cards c ON c.id = e.card_id LEFT JOIN players p ON p.id = e.by_id
+    `SELECT e.* FROM events e JOIN cards c ON c.id = e.card_id
      WHERE e.player_id = ? AND e.seen = 0 AND c.state != 'pulled' ORDER BY e.tier DESC, e.id DESC LIMIT 30`, player.id,
   );
   const cards = new Map(loadCards(ctx, events.map((event) => event.card_id)).map((row) => [row.id, toCard(ctx, row)]));
-  return events.map((event) => {
-    const by = event.by_id && event.by_name ? { id: event.by_id, name: event.by_name } : null;
-    return { id: event.id, kind: event.kind, card: cards.get(event.card_id)!, tier: event.tier, points: event.points, at: event.at, by, pack: event.pack_id };
-  });
+  // A nickname is for groups. Whoever else opened the pack was told that only their friends would see it.
+  const mates = new Map(matesOf(ctx, player.id).map((mate) => [mate.id, faceOf(mate)]));
+  return events.map((event) => ({
+    id: event.id, kind: event.kind, card: cards.get(event.card_id)!, tier: event.tier, points: event.points, at: event.at,
+    by: mates.get(event.by_id ?? '') ?? null, pack: event.pack_id,
+  }));
 }
 
 /** They have looked, up to and including this event. Until then it stays news, even if they followed a link halfway through. */
@@ -172,12 +179,17 @@ export function setTopFive(ctx: Context, player: PlayerRow, cardIds: number[]): 
   });
 }
 
-export function profile(ctx: Context, id: string): Profile {
-  const player = playerById(ctx, id);
-  if (!player || player.gone) throw new GameError(404, 'player', 'There is nobody here by that name.');
+/**
+ * A player's public page, about their packs. What they kept from anybody's five is for their friends, so
+ * none of it is here or in the counts, unless they put it in their top five themselves.
+ */
+export function profile(ctx: Context, page: string): Profile {
+  const player = playerAt(ctx, page);
+  if (!player) throw new GameError(404, 'player', 'There is nobody here by that name.');
+  const { id } = player;
   const counts = ctx.db.all<{ tier: number; cards: number }>(
     `SELECT c.tier, COUNT(*) AS cards FROM keeps k JOIN cards c ON c.id = k.card_id
-     WHERE k.player_id = ? AND c.state != 'pulled' GROUP BY c.tier`, id,
+     WHERE k.player_id = ? AND k.day IS NULL AND c.state != 'pulled' GROUP BY c.tier`, id,
   );
   const finds = ctx.db.get<{ found: number; judged: number; won: number }>(
     `SELECT COUNT(*) AS found,
@@ -194,7 +206,7 @@ export function profile(ctx: Context, id: string): Profile {
       )
       .map((row) => toCard(ctx, row));
   return {
-    player: { id, name: player.name },
+    player: { id: page, name: player.name },
     joined: player.created_at,
     points: player.points,
     packs: player.packs,
@@ -205,7 +217,7 @@ export function profile(ctx: Context, id: string): Profile {
     judged: finds.judged,
     tiers: TIERS.map((tier) => counts.find((row) => row.tier === tier.id)?.cards ?? 0),
     top: cards('AND k.slot IS NOT NULL ORDER BY k.slot', TOP_SLOTS),
-    best: cards('ORDER BY c.tier DESC, k.at DESC', 24),
+    best: cards('AND k.day IS NULL ORDER BY c.tier DESC, k.at DESC', 24),
   };
 }
 
@@ -213,20 +225,20 @@ export function leaders(ctx: Context, span: 'week' | 'all'): Leader[] {
   const hidden = ctx.demo ? '' : 'AND p.simulated = 0';
   const rows =
     span === 'week'
-      ? ctx.db.all<{ id: string; name: string; points: number }>(
-          `SELECT p.id, p.name, SUM(e.points) AS points FROM events e JOIN players p ON p.id = e.player_id
-           WHERE e.at >= ? ${hidden} GROUP BY p.id ORDER BY points DESC, p.created_at LIMIT 50`,
+      ? ctx.db.all<{ id: string; page: string; name: string; points: number }>(
+          `SELECT p.id, p.page, p.name, SUM(e.points) AS points FROM events e JOIN players p ON p.id = e.player_id
+           WHERE e.at >= ? AND e.points > 0 ${hidden} GROUP BY p.id ORDER BY points DESC, p.created_at LIMIT 50`,
           weekStart(ctx.now()),
         )
-      : ctx.db.all<{ id: string; name: string; points: number }>(
-          `SELECT p.id, p.name, p.points FROM players p WHERE p.points > 0 ${hidden} ORDER BY p.points DESC, p.created_at LIMIT 50`,
+      : ctx.db.all<{ id: string; page: string; name: string; points: number }>(
+          `SELECT p.id, p.page, p.name, p.points FROM players p WHERE p.points > 0 ${hidden} ORDER BY p.points DESC, p.created_at LIMIT 50`,
         );
   return rows.map((row) => {
     const best = ctx.db.get<CardWithFinder>(
       `SELECT ${CARD_COLUMNS} FROM ${CARD_FROM} WHERE c.finder_id = ? AND c.state NOT IN ('pulled', 'daily') ORDER BY c.tier DESC, c.tier_at DESC LIMIT 1`,
       row.id,
     );
-    return { player: { id: row.id, name: row.name }, points: row.points, best: best ? toCard(ctx, best) : null };
+    return { player: { id: row.page, name: row.name }, points: row.points, best: best ? toCard(ctx, best) : null };
   });
 }
 
@@ -330,8 +342,8 @@ export function mergePlayers(ctx: Context, from: string, into: string): void {
 
     // A day played after it was over does nothing for a streak.
     const days = db
-      .all<{ day: string; played_at: number }>('SELECT day, played_at FROM packs WHERE player_id = ? AND day IS NOT NULL ORDER BY day DESC', into)
-      .flatMap((row) => (dayOf(row.played_at) === row.day ? [row.day] : []));
+      .all<{ day: string }>(`SELECT day FROM packs WHERE player_id = ? AND day IS NOT NULL AND ${ON_THE_DAY('played_at', 'day')} ORDER BY day DESC`, into)
+      .map((row) => row.day);
     const gap = days.findIndex((day, index) => day !== addDays(days[0]!, -index));
     db.run(
       `UPDATE players SET streak = ?, last_daily = ?,

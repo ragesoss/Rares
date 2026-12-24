@@ -209,7 +209,8 @@ describe('what a group learns about itself', () => {
   it('who agrees, and what everyone goes for', async () => {
     const { code, people } = await friends(world, 'Ann', 'Bob', 'Cat');
     const [ann, bob, cat] = people as [PlayerRow, PlayerRow, PlayerRow];
-    live(people, [[1, 1, 2], [1, 1, 3], [1, 2, 4], [1, 1, 5]]);
+    // Ann has guessed the others every day, so there's nothing left to keep from Ann.
+    live(people, [[1, 1, 2], [1, 1, 3], [1, 2, 4], [1, 1, 5]], () => [[0, 1, 1], [0, 2, 1]]);
     const { pairs, habits, days } = page(ann, code);
     const pair = (a: PlayerRow, b: PlayerRow) => pairs.find((entry) => [entry.a, entry.b].includes(a.id) && [entry.a, entry.b].includes(b.id));
     expect(pair(ann, bob)).toMatchObject({ same: 3, of: 4 });
@@ -243,7 +244,7 @@ describe('who gets to see a name', () => {
     const stranger = await join(world);
     keepCard(world, stranger, 104);
     say(stranger, [['host', 101]]);
-    expect(JSON.stringify([leaders(world, 'all'), profile(world, ann!.id), look(world, stranger)])).not.toContain('Ann"');
+    expect(JSON.stringify([leaders(world, 'all'), profile(world, ann!.page), look(world, stranger)])).not.toContain('Ann"');
   });
 
   it('ends when somebody deletes their account', async () => {

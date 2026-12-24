@@ -7,7 +7,7 @@ import { COLOURS, GROUPS_EACH, GROUP_NAME_LENGTH, GROUP_SIZE, NICKNAME_LENGTH, t
 import type { Group, GroupInvite, GroupSummary, Reader } from '../shared/types.ts';
 import { loadCards, parseIds, toBlind } from './cards.ts';
 import { type Context, GameError, groupBy, randomId } from './context.ts';
-import { notesOf, numberOf, rollOver } from './daily.ts';
+import { ON_THE_DAY, notesOf, numberOf, rollOver } from './daily.ts';
 import { type DailyRow, type PlayerRow, transaction } from './db.ts';
 import { faceOf } from './players.ts';
 
@@ -116,9 +116,9 @@ function enter(ctx: Context, group: number, player: PlayerRow): void {
   }
   const mine = groupsWith(ctx, player.id);
   if (mine.length >= GROUPS_EACH) throw new GameError(409, 'groups', `You’re in ${GROUPS_EACH} groups already. Leave one to make room.`);
+  // Somebody who comes back has been here since the first time, or the days they played with the others would be gone.
   ctx.db.run(
-    `INSERT INTO members (group_id, player_id, joined_at) VALUES (?, ?, ?)
-     ON CONFLICT (group_id, player_id) DO UPDATE SET left_at = NULL, joined_at = excluded.joined_at`, group, player.id, ctx.now(),
+    'INSERT INTO members (group_id, player_id, joined_at) VALUES (?, ?, ?) ON CONFLICT (group_id, player_id) DO UPDATE SET left_at = NULL', group, player.id, ctx.now(),
   );
   // Two people of one colour are hard to tell apart. Somebody new to all this can still change theirs.
   const taken = new Set(people.map((person) => person.colour));
@@ -207,17 +207,23 @@ export function groupPage(ctx: Context, player: PlayerRow | null, code: string):
 
   const today = dayOf(ctx.now());
   const ids = JSON.stringify(people.map((person) => person.id));
-  // Today's picks would show in the sums below, so they wait until the player has had their guesses.
-  const finished = db.get('SELECT 1 FROM packs WHERE day = ? AND player_id = ? AND guessed_at IS NOT NULL', today, player.id) !== undefined;
-  const upTo = finished ? today : addDays(today, -1);
+  /** The days on which this player has had their guesses. On the others, what people kept is still a question. */
+  const finished = new Set(
+    db.all<{ day: string }>('SELECT day FROM packs WHERE player_id = ? AND day IS NOT NULL AND guessed_at IS NOT NULL', player.id).map((row) => row.day),
+  );
+  // Today's picks would show in the sums below. So of today there's only what the player knows: what they kept, and what those they've guessed did.
+  const known = JSON.stringify(
+    finished.has(today) ? [player.id, ...db.all<{ about: string }>('SELECT about FROM guesses WHERE round = ? AND player_id = ?', today, player.id).map((row) => row.about)] : [],
+  );
 
   const guesses = (since: string) =>
     db.all<{ player_id: string; about: string; right: number; of: number }>(
       `SELECT g.player_id, g.about, SUM(g.card_id = k.kept_id) AS right, COUNT(*) AS of
        FROM guesses g JOIN packs k ON k.day = g.round AND k.player_id = g.about
        WHERE g.player_id IN (SELECT value FROM json_each(?1)) AND g.about IN (SELECT value FROM json_each(?1))
-         AND g.card_id IS NOT NULL AND k.kept_id IS NOT NULL AND k.day BETWEEN ?2 AND ?3
-       GROUP BY g.player_id, g.about`, ids, since, upTo,
+         AND g.card_id IS NOT NULL AND k.kept_id IS NOT NULL AND k.day >= ?2 AND ${ON_THE_DAY('g.at', 'g.round')}
+         AND (k.day < ?3 OR g.about IN (SELECT value FROM json_each(?4)))
+       GROUP BY g.player_id, g.about`, ids, since, today, known,
     );
   const sums = (rows: ReturnType<typeof guesses>, by: 'player_id' | 'about'): Reader[] => {
     const readers = new Map(people.map((person): [string, Reader] => [person.id, { id: person.id, right: 0, of: 0 }]));
@@ -231,7 +237,9 @@ export function groupPage(ctx: Context, player: PlayerRow | null, code: string):
   const ever = guesses('');
 
   const picks = db.all<{ player_id: string; day: string; kept_id: number }>(
-    'SELECT player_id, day, kept_id FROM packs WHERE player_id IN (SELECT value FROM json_each(?)) AND day <= ? AND kept_id IS NOT NULL ORDER BY day DESC', ids, upTo,
+    `SELECT player_id, day, kept_id FROM packs
+     WHERE player_id IN (SELECT value FROM json_each(?)) AND kept_id IS NOT NULL AND (day < ? OR (day = ? AND player_id IN (SELECT value FROM json_each(?))))
+     ORDER BY day DESC`, ids, today, today, known,
   );
   const days = new Map(
     db
@@ -256,7 +264,8 @@ export function groupPage(ctx: Context, player: PlayerRow | null, code: string):
         day: row.day,
         number: numberOf(ctx, row.day),
         cards: loadCards(ctx, parseIds(row.cards)).filter((card) => card.state !== 'pulled').map((card) => toBlind(ctx, card)),
-        picks: picks.filter((pick) => pick.day === row.day).map((pick) => ({ id: pick.player_id, kept: pick.kept_id })),
+        played: finished.has(row.day),
+        picks: finished.has(row.day) ? picks.filter((pick) => pick.day === row.day).map((pick) => ({ id: pick.player_id, kept: pick.kept_id })) : [],
       })),
   };
 }

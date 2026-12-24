@@ -168,6 +168,20 @@ describe('two binders that turn out to be one person’s', () => {
     expect(me(world, phone.id)).toMatchObject({ streak: 3, playedToday: false });
   });
 
+  it('keep a streak from the time when days began at midnight', () => {
+    // At two in the morning, by today's reckoning, it's still the day before.
+    const days = ['2026-05-28', '2026-05-29', '2026-05-30', '2026-05-31', '2026-06-01'];
+    for (const day of days) {
+      world.db.run(
+        `INSERT INTO packs (id, player_id, day, theme, tier, cards, dealt_at, held_at, played_at, kept_id, counted) VALUES (?, ?, ?, 'wild', 0, '[1]', 0, 0, ?, 1, 1)`,
+        `old-${day}`, phone.id, day, Date.parse(`${day}T02:00:00Z`),
+      );
+    }
+    world.db.run('UPDATE players SET streak = 5, last_daily = ? WHERE id = ?', days.at(-1)!, phone.id);
+    mergePlayers(world, laptop.id, phone.id);
+    expect(me(world, phone.id).streak).toBe(5);
+  });
+
   it('keep one opinion of a pack they sent to each other', async () => {
     playFor(world, phone, [1, 2, 3, 4, 5], 1);
     const { id } = world.db.get<{ id: string }>('SELECT id FROM packs WHERE player_id = ?', phone.id)!;
@@ -193,7 +207,7 @@ describe('signing in with Wikimedia', () => {
     const session = await adoptWikimedia(world, player, { sub: '77', username: 'Example user' });
     expect(session.player).toMatchObject({ id: player.id, name: player.name, wm_name: 'Example user' });
     expect(me(world, player.id)).toMatchObject({ kept: 1, wikimedia: 'Example user', ownName: false });
-    expect(JSON.stringify([profile(world, player.id), leaders(world, 'all')])).not.toContain('Example user');
+    expect(JSON.stringify([profile(world, player.page), leaders(world, 'all')])).not.toContain('Example user');
 
     goByOwnName(world, session.player);
     expect(me(world, player.id)).toMatchObject({ name: 'Example user', ownName: true });
@@ -239,16 +253,16 @@ describe('the top five', () => {
     playFor(world, player, [1, 2, 3, 4, 5], 1);
     playFor(world, player, [11, 12, 13, 14, 15], 12);
     setTopFive(world, player, [12, 1]);
-    expect(profile(world, player.id).top.map((entry) => entry.id)).toEqual([12, 1]);
+    expect(profile(world, player.page).top.map((entry) => entry.id)).toEqual([12, 1]);
     setTopFive(world, player, [1]);
-    expect(profile(world, player.id).top.map((entry) => entry.id)).toEqual([1]);
+    expect(profile(world, player.page).top.map((entry) => entry.id)).toEqual([1]);
   });
   it('rejects cards the player does not have, without losing what was there', async () => {
     const player = await join(world);
     playFor(world, player, [1, 2, 3, 4, 5], 1);
     setTopFive(world, player, [1]);
     expect(() => setTopFive(world, player, [1, 99])).toThrow(/not in your binder/);
-    expect(profile(world, player.id).top.map((entry) => entry.id)).toEqual([1]);
+    expect(profile(world, player.page).top.map((entry) => entry.id)).toEqual([1]);
     expect(() => setTopFive(world, player, [1, 1])).toThrow(/different/);
   });
 });
@@ -259,8 +273,8 @@ it('ranks this week separately from all time', async () => {
   playFor(world, early, [6, 7, 8, 9, 10], 6);
   world.advance(8 * 86_400_000);
   playFor(world, late, [11, 12, 13, 14, 15], 11);
-  expect(leaders(world, 'all').map((entry) => entry.player.id)).toEqual([early.id, late.id]);
-  expect(leaders(world, 'week').map((entry) => entry.player.id)).toEqual([late.id]);
+  expect(leaders(world, 'all').map((entry) => entry.player.id)).toEqual([early.page, late.page]);
+  expect(leaders(world, 'week').map((entry) => entry.player.id)).toEqual([late.page]);
   expect(leaders(world, 'all')[0]!.best).toMatchObject({ tier: 1 });
 });
 

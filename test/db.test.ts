@@ -19,12 +19,16 @@ it('brings an old database up to date with everything still in it', () => {
     const path = join(folder, 'old.db');
     const old = new DatabaseSync(path);
     old.exec(`${MIGRATIONS[0]}; PRAGMA user_version = 1;
-      INSERT INTO players (id, name, created_at) VALUES ('p', 'Pewter Abacus', 1);
+      INSERT INTO players (id, name, created_at) VALUES ('p', 'Pewter Abacus', 1), ('q', 'Winter Wombat', 1);
       INSERT INTO cards (id, title, name, author, license, original, width, height, theme, uploaded_at, added_at)
         VALUES (7, 'File:Fox.jpg', 'Fox', 'Somebody', 'CC0', 'https://upload.wikimedia.org/fox.jpg', 3, 2, 'wild', '', 1);`);
     old.close();
     const db = openDatabase(path);
     expect(db.get('SELECT name, own_name FROM players')).toEqual({ name: 'Pewter Abacus', own_name: 0 });
+    // Everybody's public page has an address of its own now, and nobody can work out one from the other.
+    const pages = db.all<{ page: string }>('SELECT page FROM players').map((row) => row.page);
+    expect(new Set(pages).size).toBe(2);
+    for (const page of pages) expect(page).toMatch(/^[0-9a-f]{16}$/);
     expect(db.get('SELECT name, pulled_from FROM cards')).toEqual({ name: 'Fox', pulled_from: null });
     const schema = (of: Db) => of.all('SELECT name, sql FROM sqlite_master ORDER BY name');
     expect(schema(db)).toEqual(schema(openDatabase(':memory:')));

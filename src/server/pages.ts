@@ -5,7 +5,7 @@ import { loadCards, toCard } from './cards.ts';
 import type { Context } from './context.ts';
 import { crowned, hostOf, numberOf } from './daily.ts';
 import { groupNames } from './groups.ts';
-import { faceOf, playerById } from './players.ts';
+import { faceOf, playerAt } from './players.ts';
 import { peek } from './rounds.ts';
 
 export const escapeHtml = (text: string): string =>
@@ -76,8 +76,8 @@ export function metaFor(ctx: Context, path: string): PageMeta {
   }
   const player = /^\/p\/(\w+)$/.exec(path);
   if (player) {
-    const row = playerById(ctx, player[1]!);
-    if (row && !row.gone) return { ...HOME, title: `${row.name} on Rares`, description: 'A binder of pictures worth keeping, dug out of Wikimedia Commons.', path };
+    const row = playerAt(ctx, player[1]!);
+    if (row) return { ...HOME, title: `${row.name} on Rares`, description: 'A binder of pictures worth keeping, dug out of Wikimedia Commons.', path };
   }
   return { ...HOME, path };
 }

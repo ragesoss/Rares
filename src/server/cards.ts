@@ -5,9 +5,9 @@ import type { NewCard } from './commons.ts';
 import type { Context } from './context.ts';
 import { type CardRow, transaction } from './db.ts';
 
-export type CardWithFinder = CardRow & { finder_name: string | null };
+export type CardWithFinder = CardRow & { finder_name: string | null; finder_page: string | null };
 
-export const CARD_COLUMNS = 'c.*, f.name AS finder_name';
+export const CARD_COLUMNS = 'c.*, f.name AS finder_name, f.page AS finder_page';
 export const CARD_FROM = 'cards c LEFT JOIN players f ON f.id = c.finder_id';
 
 export const parseIds = (json: string): number[] => JSON.parse(json) as number[];
@@ -67,7 +67,7 @@ export function toCard(ctx: Context, row: CardWithFinder): Card {
     badge: row.badge as Badge | null,
     used: row.used,
     upsets: row.upsets,
-    finder: row.finder_id ? { id: row.finder_id, name: row.finder_name ?? 'Somebody' } : null,
+    finder: row.finder_page && row.finder_name ? { id: row.finder_page, name: row.finder_name } : null,
     uploadedAt: row.uploaded_at,
   };
 }

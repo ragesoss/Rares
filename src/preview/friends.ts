@@ -10,7 +10,7 @@ import type { DailyRow, PlayerRow } from '../server/db.ts';
 import { introduce, joinGroup, makeGroup } from '../server/groups.ts';
 import { createPlayer, playerById } from '../server/players.ts';
 import { guess, keepOne } from '../server/rounds.ts';
-import type { Reaction } from '../shared/rules.ts';
+import { type Reaction, dayStart } from '../shared/rules.ts';
 
 const CAST: { name: string; colour: number; loves: Reaction }[] = [
   { name: 'Pip', colour: 1, loves: 'funny' },
@@ -97,6 +97,11 @@ export function createFriends(ctx: Context, appeal: (cardId: number) => number) 
       for (const row of db.all<DailyRow>('SELECT * FROM dailies WHERE closed = 1 ORDER BY day DESC LIMIT ?', HISTORY).reverse()) {
         for (const friend of shuffled(friends, random)) keep(friend, row);
         for (const friend of friends) sayWho(friend, row, friends);
+        // Guesses only count while a day lasts, and this is supposed to be what they did back then.
+        db.run(
+          'UPDATE guesses SET at = ? WHERE round = ? AND player_id IN (SELECT value FROM json_each(?))',
+          dayStart(row.day) + 3_600_000, row.day, JSON.stringify(friends.map((friend) => friend.id)),
+        );
       }
       if (today) play(today, [...friends, visitor]);
     },

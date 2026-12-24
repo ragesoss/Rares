@@ -42,12 +42,17 @@ export interface Card extends BlindCard {
   uploadedAt: string;
 }
 
+/** A player the way everybody sees them: by the made-up name, with the address of their public page. */
 export interface PlayerRef {
   id: string;
   name: string;
 }
 
-export interface Me extends PlayerRef {
+export interface Me {
+  /** What friends' browsers know them by. Their public page has an address of its own, so that nobody gets from one to the other. */
+  id: string;
+  page: string;
+  name: string;
   /** The account they sign in with. Nobody else is told, unless they choose to go by it. */
   wikimedia: string | null;
   ownName: boolean;
@@ -66,7 +71,7 @@ export interface Me extends PlayerRef {
   groups: number;
 }
 
-/** A player the way friends see them. */
+/** A player the way friends see them. The id isn't the one of their public page. */
 export interface Face {
   id: string;
   name: string;
@@ -203,7 +208,7 @@ export interface Answers {
   leader: { of: number; right: number } | null;
   /** What people thought you would keep, all of them together. */
   readers: { of: number; right: number; said: { card: number; times: number }[] };
-  /** Others who opened a pack that was passed on. */
+  /** People from the player's groups who opened a pack that was passed on. Anybody else only shows in the totals. */
   others: (Face & { kept: number })[];
   /** The end of the link that lets anyone guess yours. */
   link: string;
@@ -251,7 +256,8 @@ export interface Group extends GroupSummary {
   pairs: { a: string; b: string; same: number; of: number }[];
   /** The kind each of them keeps most. */
   habits: { id: string; kind: Reaction; times: number; of: number }[];
-  days: { day: string; number: number; cards: BlindCard[]; picks: { id: string; kept: number }[] }[];
+  /** Days that are over. Who kept what stays out of it until the player has had their own go at that day. */
+  days: { day: string; number: number; cards: BlindCard[]; played: boolean; picks: { id: string; kept: number }[] }[];
 }
 
 /** A day that is over, for looking back or for playing it after all. */
@@ -351,8 +357,8 @@ export interface FeedEvent {
   tier: number;
   points: number;
   at: number;
-  /** The friend who opened your pack, and the pack. */
-  by: PlayerRef | null;
+  /** Who opened your pack, if you share a group with them, and the pack. */
+  by: Face | null;
   pack: string | null;
 }
 
@@ -380,8 +386,6 @@ export interface Leader {
 }
 
 export interface Stats {
-  /** Times somebody has kept one of Today's five. */
-  days: number;
   packs: number;
   duels: number;
   players: number;
