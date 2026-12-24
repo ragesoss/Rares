@@ -37,7 +37,7 @@ function find(ctx: Context, id: string): Place {
   }
   const dayRow = (day: string) => {
     const row = ctx.db.get<DailyRow>('SELECT * FROM dailies WHERE day = ?', day);
-    if (!row) throw new GameError(404, 'day', 'There was no five on that day.');
+    if (!row) throw new GameError(404, 'day', day > dayOf(ctx.now()) ? 'That day hasn’t come yet. Its five are still a secret.' : 'There was no five on that day.');
     return row;
   };
   if (isDay(id)) return { id, day: dayRow(id), pack: null, from: null };
@@ -76,6 +76,8 @@ export function round(ctx: Context, player: PlayerRow, id: string): Round {
   const cards = cardsOf(ctx, place);
   const notes = day ? notesOf(day) : {};
   const minds = kept === null ? [] : readings(ctx, player, place, cards);
+  /** Whichever way somebody got here: by the front page, or by its date. */
+  const isToday = day !== null && !day.closed && !from;
   // A round of your own with nobody to guess has nothing to wait for.
   const done = kept !== null && (mine!.guessed_at !== null || minds.length === 0);
   return {
@@ -91,8 +93,8 @@ export function round(ctx: Context, player: PlayerRow, id: string): Round {
     mine: kept,
     minds,
     answers: done ? answers(ctx, player, place, mine!, cards) : null,
-    news: id === 'today' ? news(ctx, player, place.id) : [],
-    lastTime: id === 'today' && kept === null ? lastTime(ctx, player, place.id) : null,
+    news: isToday ? news(ctx, player, place.id) : [],
+    lastTime: isToday && kept === null ? lastTime(ctx, player, place.id) : null,
   };
 }
 

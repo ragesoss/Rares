@@ -1,6 +1,6 @@
 import type { Locator, Route } from '@playwright/test';
 import { MIN_PACK_MS } from '../src/shared/rules.ts';
-import { KEPT, choose, expect, handedOver, keep, openPack, picture, say, showMe, somebody, standIn, test } from './play.ts';
+import { KEPT, choose, expect, handedOver, keep, openPack, picture, read, say, showMe, somebody, standIn, test } from './play.ts';
 
 test('a new player opens a pack, keeps a card and finds it in the binder', async ({ page }) => {
   await page.goto('/packs');
@@ -64,6 +64,7 @@ test('Tab always leads somewhere', async ({ page, hasTouch }) => {
       for (const key of ['Escape', 'Enter']) {
         await closer.press('Enter');
         await expect(attention).toHaveAccessibleName('Close the larger view');
+        await read(page);
         await page.keyboard.press(key);
         await expect(attention).toHaveAccessibleName('Look closer at picture 2');
       }
@@ -305,6 +306,7 @@ test('closing the larger view does nothing else', async ({ page, hasTouch }) => 
   const kept = page.getByRole('button', { name: 'Look closer', exact: true });
   await kept.click();
   await expect(closer).toBeVisible();
+  await read(page);
   await tapOn(kept);
   await expect(closer).toBeHidden();
   await page.waitForTimeout(400);

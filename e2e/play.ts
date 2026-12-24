@@ -70,6 +70,9 @@ export const handedOver = (page: Page): Promise<string> =>
     navigator.clipboard.writeText = async (text) => done(text);
   }));
 
+/** Nobody can read something new and answer it in less than this, so the game takes a tap that comes sooner for an echo of the last one. */
+export const read = (page: Page) => page.waitForTimeout(500);
+
 // ── Today's five ────────────────────────────────────────────────────────────
 
 /** One of the five on the table, by the number that lies on it. */
@@ -86,6 +89,7 @@ export async function keep(page: Page, number: number): Promise<void> {
 /** Answer whoever is being asked about. */
 export async function say(page: Page, question: string, answer: number | 'no idea'): Promise<void> {
   await expect(page.getByRole('heading', { name: question })).toBeVisible();
+  await read(page);
   if (answer === 'no idea') await page.getByRole('button', { name: 'No idea' }).click();
   else await tile(page, answer).click();
 }
@@ -102,7 +106,11 @@ export async function sayAnything(page: Page, idea = true): Promise<void> {
   }
 }
 
-export const showMe = (page: Page) => page.getByRole('button', { name: 'Show me', exact: true }).click();
+export async function showMe(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'That’s everybody. Sure?' })).toBeVisible();
+  await read(page);
+  await page.getByRole('button', { name: 'Show me', exact: true }).click();
+}
 
 // ── Packs ───────────────────────────────────────────────────────────────────
 

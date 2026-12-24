@@ -2,9 +2,9 @@ import type { CSSProperties } from 'react';
 import type { Face, Mind } from '../../shared/types.ts';
 import { list } from '../words.ts';
 
-/** Anybody who can have kept a picture. */
+/** Anybody who can have kept a picture. Or "+12", for those there's no room for. */
 export interface Someone extends Face {
-  kind?: Mind['kind'] | 'you';
+  kind?: Mind['kind'] | 'you' | 'more';
 }
 
 /** One letter for each, or two where one isn't enough to tell them apart. */
@@ -26,7 +26,7 @@ export function Disc({ who, letters, size, faded = false }: { who: Someone; lett
   const { kind = 'friend', name, colour } = who;
   return (
     <span className="disc" data-kind={kind} data-colour={kind === 'friend' ? colour : undefined} data-faded={faded || undefined} style={size ? ({ '--disc': `${size}px` } as CSSProperties) : undefined} aria-hidden="true">
-      {kind === 'you' ? 'You' : kind === 'crowd' ? <Crowd /> : letters || [...name][0]?.toUpperCase() || 'R'}
+      {kind === 'you' ? 'You' : kind === 'more' ? name : kind === 'crowd' ? <Crowd /> : letters || [...name][0]?.toUpperCase() || 'R'}
     </span>
   );
 }
@@ -38,12 +38,14 @@ const Crowd = () => (
   </svg>
 );
 
-/** A few people side by side, read out by name. */
-export function Crew({ people, size = 34, faded }: { people: readonly Someone[]; size?: number; faded?: (who: Someone) => boolean }) {
+/** Some people side by side, read out by name. With more than there's room for, the last disc counts the rest. */
+export function Crew({ people, size = 34, most = 7, faded }: { people: readonly Someone[]; size?: number; most?: number; faded?: (who: Someone) => boolean }) {
   const letters = lettersFor(people);
+  const shown = people.length > most ? people.slice(0, most - 1) : people;
   return (
     <span className="crew" role="img" aria-label={list(people.map((person) => person.name), people.length)}>
-      {people.map((person) => <Disc key={person.id} who={person} letters={letters.get(person.id)} size={size} faded={faded?.(person)} />)}
+      {shown.map((person) => <Disc key={person.id} who={person} letters={letters.get(person.id)} size={size} faded={faded?.(person)} />)}
+      {shown.length < people.length && <Disc who={{ id: 'more', name: `+${people.length - shown.length}`, colour: 0, kind: 'more' }} size={size} />}
     </span>
   );
 }

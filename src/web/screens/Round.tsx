@@ -1,5 +1,5 @@
 import { useReducedMotion } from 'motion/react';
-import { type Ref, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { imageUrl } from '../../shared/rules.ts';
 import type { Config, GroupSummary, Me, Mind, Round, RoundCard } from '../../shared/types.ts';
 import { ApiError, api } from '../api.ts';
@@ -13,73 +13,91 @@ import { PostDialog } from '../components/Post.tsx';
 import { Report } from '../components/Report.tsx';
 import { StartGroup } from '../components/StartGroup.tsx';
 import { Viewer } from '../components/Viewer.tsx';
+import { type Guess, type Guesses, draftOf, setDraft } from '../drafts.ts';
 import { count, longDay, plural } from '../format.ts';
 import { useTitle } from '../hooks.ts';
+import { isHolding, onSamePage, pickUp } from '../router.ts';
 import { send } from '../share.ts';
 import { sound } from '../sound.ts';
-import { complain, loadHello, messageOf, toast } from '../store.ts';
-import { explanation, headline, inside, invitation, lastTime, list, missingIn, note, outcome, question, record, scoreOf, standing, verdictOn } from '../words.ts';
+import { complain, loadHello, messageOf, startAgain, toast } from '../store.ts';
+import { explanation, headline, inside, invitation, lastTime, list, missingIn, note, object, outcome, question, record, scoreOf, standing, verdictOn } from '../words.ts';
 import { Answers } from './Answers.tsx';
 import { NewsButton } from './News.tsx';
 
 /** What was on the screen last, so that coming back doesn't start with an empty table. */
 const remembered = new Map<string, Round>();
-/** Guesses that haven't been handed in yet, by round and person. */
-const drafts = new Map<string, ReadonlyMap<string, Guess>>();
-type Guess = number | 'pass';
+const isOver = (round: Round) => round.closesAt === null || Date.now() >= round.closesAt;
 
 const LOOK_AGAIN = 20_000;
 
 /** Five pictures: today's, an older day's, or a pack that somebody passed on. */
 export function RoundScreen({ id, me, config }: { id: string; me: Me; config: Config }) {
+  const front = id === 'today';
+  const place = `${me.id} ${id}`;
   const [round, setRound] = useState<Round | null>(() => {
-    const known = remembered.get(id);
-    return known && (known.closesAt === null || known.closesAt > Date.now()) ? known : null;
+    const known = remembered.get(place);
+    return known && !(front && isOver(known)) ? known : null;
   });
   const [problem, setProblem] = useState<string | null>(null);
   const loadedAt = useRef(0);
+  const turn = useRef(0);
 
   const take = useCallback((next: Round) => {
+    // Answers can overtake each other, and an older one would bring back what has changed since.
+    turn.current++;
     loadedAt.current = Date.now();
-    remembered.set(id, next);
+    remembered.set(place, next);
     setProblem(null);
     setRound(next);
-  }, [id]);
-  const load = useCallback(async () => {
+  }, [place]);
+  const load = useCallback(async (which = id) => {
+    const mine = ++turn.current;
     try {
-      take(await api.round(id));
+      const next = await api.round(which);
+      if (mine === turn.current) take(next);
     } catch (error) {
+      if (mine !== turn.current) return;
       setProblem(messageOf(error));
-      if (error instanceof ApiError && error.status === 401) await loadHello();
+      if (error instanceof ApiError && error.status === 401) await startAgain();
     }
   }, [id, take]);
-  useEffect(() => void load(), [load, me.id]);
+  useEffect(() => void load(), [load]);
 
-  // Friends turn up while somebody is looking, and so does the end of the day.
+  // Friends turn up while somebody is looking, and so does the end of the day. That interrupts nobody: whoever has
+  // kept one gets to finish, and read, and moves on to the next five when they feel like it.
+  const loadSame = (round: Round) => load(front && round.mine !== null && isOver(round) ? round.id : id);
   const waiting = round?.answers ? scoreOf(round.minds).waiting.length > 0 : false;
-  const closesAt = round?.closesAt ?? null;
   useEffect(() => {
+    if (!round) return;
+    const canChange = round.mine === null || round.answers !== null;
+    const isSeen = () => document.visibilityState === 'visible' && !document.querySelector('dialog[open]');
     const look = () => {
-      if (document.visibilityState !== 'visible') return;
       const since = Date.now() - loadedAt.current;
-      if ((closesAt !== null && Date.now() >= closesAt && since > 5_000) || (waiting && since > LOOK_AGAIN - 1_000)) void load();
+      const ended = round.closesAt !== null && isOver(round);
+      const isWaiting = waiting && !isOver(round);
+      if (isSeen() && ((ended && canChange && since > 5_000) || (isWaiting && since > LOOK_AGAIN - 1_000))) void loadSame(round);
     };
     const back = () => {
-      if (document.visibilityState === 'visible' && Date.now() - loadedAt.current > 10_000 && round?.mine) void load();
+      if (!isSeen() || Date.now() - loadedAt.current < 10_000) return;
+      if (front && isOver(round) && canChange) void load();
+      else if (round.mine !== null) void loadSame(round);
     };
     const timer = setInterval(look, 5_000);
     document.addEventListener('visibilitychange', back);
+    // Everything that leads to today's five leads here, and here we are already.
+    const stop = onSamePage(() => front && isOver(round) && void load());
     return () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', back);
+      stop();
     };
-  }, [load, waiting, closesAt, round?.mine]);
+  }, [round, load, waiting]);
 
-  useTitle(round && round.number !== null && id !== 'today' ? `No. ${count(round.number)}` : round?.from ? `${round.from.name} kept one` : 'Rares');
+  useTitle(round && round.number !== null && !front ? `No. ${count(round.number)}` : round?.from ? `${round.from.name} kept one` : 'Rares');
 
   if (!round) return <main className="page">{problem ? <Problem message={problem} onRetry={() => void load()} /> : <Waiting label="Dealing" />}</main>;
   // A new day is a new round, with nothing left over from the one before.
-  return <Playing key={round.id} at={id} round={round} me={me} config={config} onChange={take} onStale={load} />;
+  return <Playing key={round.id} at={front ? round.id : id} round={round} me={me} config={config} onChange={take} onStale={() => loadSame(round)} />;
 }
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -102,24 +120,33 @@ function Playing({ at, round, me, config, onChange, onStale }: {
   const [busy, setBusy] = useState(false);
   const since = useRef(performance.now());
   const mine = round.mine ?? keeping;
+  const lead = useRef<HTMLElement>(null);
 
   // ── Guessing ──
-  const [placed, setPlaced] = useState<ReadonlyMap<string, Guess>>(() => drafts.get(round.id) ?? new Map());
+  const draft = `${me.id} ${round.id}`;
+  const [placed, setPlaced] = useState<Guesses>(() => draftOf(draft));
   const [asking, setAsking] = useState<string | null>(null);
   /** Somebody who came later is only asked about when the player feels like it. */
   const [more, setMore] = useState(false);
+  /** A picture can have been pulled from play since, and then the question is open again. */
+  const said = (mind: Mind): Guess | undefined => {
+    const guess = placed.get(mind.id);
+    return guess === 'pass' || cards.some((card) => card.id === guess) ? guess : undefined;
+  };
   const open = minds.filter((mind) => mind.guess === null);
+  const unsaid = open.filter((mind) => said(mind) === undefined);
+  const passed = open.filter((mind) => said(mind) === 'pass');
   const guessing = round.mine !== null && open.length > 0 && (answers === null || more);
-  const current = guessing ? (open.find((mind) => mind.id === asking) ?? open.find((mind) => !placed.has(mind.id)) ?? null) : null;
+  const current = guessing ? (open.find((mind) => mind.id === asking) ?? unsaid[0] ?? null) : null;
   const letters = useMemo(() => lettersFor(minds.filter((mind) => mind.kind === 'friend')), [minds]);
-  const draft = (next: ReadonlyMap<string, Guess>) => {
-    drafts.set(round.id, next);
+  const write = (next: Guesses) => {
+    setDraft(draft, next);
     setPlaced(next);
   };
   const place = (guess: Guess) => {
     if (!current || busy) return;
     if (guess !== 'pass') sound.drop();
-    draft(new Map(placed).set(current.id, guess));
+    write(new Map(placed).set(current.id, guess));
     setAsking(null);
   };
 
@@ -128,43 +155,64 @@ function Playing({ at, round, me, config, onChange, onStale }: {
   const [out, setOut] = useState<ReadonlySet<string>>(new Set());
   const [latest, setLatest] = useState<string | null>(null);
   const fresh = answers ? minds.filter((mind) => mind.news) : [];
-  const next = fresh.find((mind) => !out.has(mind.id));
-  const [settled, setSettled] = useState(answers !== null && fresh.length === 0);
-  const pace = calm ? 0 : Math.min(1_500, Math.max(420, 6_000 / Math.max(1, fresh.length)));
+  const isHidden = (mind: Mind) => mind.news && !out.has(mind.id);
+  const next = fresh.find(isHidden);
+  const speaking = minds.find((mind) => mind.id === latest);
+  /** Once everything is on the table it stays there, also while somebody who came later has their moment. */
+  const [opened, setOpened] = useState(answers !== null && fresh.length === 0);
+  /** What the player knows. Whoever is about to be heard hasn't said a thing yet. */
+  const shown: Round = next ? { ...round, minds: minds.map((mind) => (isHidden(mind) ? { ...mind, kept: null, chosen: false } : mind)) } : round;
+  const pace = Math.min(1_500, Math.max(420, 6_000 / Math.max(1, fresh.length)));
   useEffect(() => {
-    if (!answers || guessing) return;
-    if (next) {
-      const timer = setTimeout(() => {
+    if (!answers || guessing || (opened && fresh.length === 0 && latest === null)) return;
+    const timer = setTimeout(() => {
+      if (next) {
         setOut((before) => new Set(before).add(next.id));
         setLatest(next.id);
         const verdict = verdictOn(next);
         if (verdict === 'right') sound.right();
         else if (verdict === 'wrong') sound.wrong();
         else sound.drop();
-      }, latest === null ? Math.min(pace, 750) : pace);
-      return () => clearTimeout(timer);
-    }
-    const timer = setTimeout(() => {
+        // Somebody deep in the stories wouldn't notice what happens at the top.
+        if (lead.current!.getBoundingClientRect().bottom < 0) toast(outcome(round, next));
+        return;
+      }
       setLatest(null);
-      setSettled(true);
+      setOpened(true);
       if (fresh.length === 0) return;
       void api.told(fresh.map((mind) => [round.id, mind.id])).catch(() => {});
       onChange({ ...round, minds: minds.map((mind) => ({ ...mind, news: false })) });
-    }, latest === null ? 0 : pace * 1.2);
+    }, next ? (latest === null ? Math.min(pace, 750) : pace) : latest === null ? 0 : pace * 1.2);
     return () => clearTimeout(timer);
-  }, [answers, guessing, next?.id, fresh.length]);
-  const speaking = latest !== null ? minds.find((mind) => mind.id === latest) : undefined;
+  }, [round, guessing, next?.id, latest, opened]);
+
+  // ── A closer look ──
+  /** The back button puts a picture down again. */
+  const look = (index: number) => {
+    pickUp('picture');
+    setViewing(index);
+  };
+  const putDown = () => {
+    setViewing(null);
+    if (isHolding('picture')) history.back();
+  };
+  useEffect(() => {
+    const onPop = () => setViewing(null);
+    addEventListener('popstate', onPop);
+    return () => removeEventListener('popstate', onPop);
+  }, []);
 
   // ── The two moves ──
   const keep = async (card: RoundCard) => {
     if (busy || round.mine !== null) return;
     setBusy(true);
-    setViewing(null);
+    putDown();
     setKeeping(card.id);
     sound.stamp();
     try {
       const body = { card: card.id, ms: Math.round(performance.now() - since.current), cards: cards.map((entry) => entry.id) };
       const [after] = await Promise.all([api.keep(at, body), pause(calm ? 0 : 900)]);
+      if (after.closesAt === null && round.closesAt !== null) toast('That day ended while you were looking, so this one is just for fun.');
       onChange(after);
       void loadHello();
     } catch (error) {
@@ -182,13 +230,11 @@ function Playing({ at, round, me, config, onChange, onStale }: {
     if (busy) return;
     setBusy(true);
     try {
-      const said = open.flatMap((mind): [string, number | null][] => {
-        const guess = placed.get(mind.id);
+      const after = await api.guess(at, open.flatMap((mind): [string, number | null][] => {
+        const guess = said(mind);
         return guess === undefined ? [] : [[mind.id, guess === 'pass' ? null : guess]];
-      });
-      const after = await api.guess(at, said);
-      drafts.delete(round.id);
-      setPlaced(new Map());
+      }));
+      write(new Map());
       setMore(false);
       onChange(after);
     } catch (error) {
@@ -205,9 +251,9 @@ function Playing({ at, round, me, config, onChange, onStale }: {
   }, [cards]);
 
   const tap = (card: RoundCard, index: number) => {
-    if (mine === null) setViewing(index);
+    if (mine === null) look(index);
     else if (current) place(card.id);
-    else if (settled) document.getElementById(`story-${index + 1}`)?.scrollIntoView({ behavior: calm ? 'instant' : 'smooth', block: 'start' });
+    else if (opened) document.getElementById(`story-${index + 1}`)?.scrollIntoView({ behavior: calm ? 'instant' : 'smooth', block: 'start' });
   };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -220,23 +266,22 @@ function Playing({ at, round, me, config, onChange, onStale }: {
     return () => removeEventListener('keydown', onKey);
   });
 
-  // The button somebody just pressed may be gone, and then Tab carries on from the question.
-  const lead = useRef<HTMLHeadingElement>(null);
+  // The button somebody just pressed may be gone, and then Tab carries on from the words at the top.
   const phase = mine === null ? 'choosing' : guessing ? 'guessing' : answers ? 'done' : 'waiting';
   useEffect(() => {
     if (phase !== 'choosing' && (document.activeElement === document.body || document.activeElement === null)) lead.current?.focus({ preventScroll: true });
-  }, [phase, current?.id]);
+  }, [phase, current?.id, latest, opened]);
 
   // ── Who lies where ──
   const you: Token[] = mine === null ? [] : [{ who: { id: 'me', name: 'You', colour: 0, kind: 'you' }, on: mine }];
   const tokens: Token[] = [...you, ...minds.flatMap((mind): Token[] => {
     const face = { who: mind, letters: letters.get(mind.id) };
     if (mind.guess === null) {
-      const guess = guessing ? placed.get(mind.id) : undefined;
+      const guess = guessing ? said(mind) : undefined;
       return guess === undefined || guess === 'pass' || mind.id === current?.id ? [] : [{ ...face, on: guess, onLift: () => setAsking(mind.id) }];
     }
     const verdict = verdictOn(mind);
-    const hidden = mind.news && !out.has(mind.id);
+    const hidden = isHidden(mind);
     if (verdict === 'waiting' || hidden) return mind.guess === 'pass' ? [] : [{ ...face, on: mind.guess, mark: hidden ? undefined : 'waiting' }];
     return [{ ...face, on: mind.kept!, mark: verdict === 'unsaid' ? undefined : verdict }];
   })];
@@ -250,8 +295,13 @@ function Playing({ at, round, me, config, onChange, onStale }: {
   return (
     <main className="round" data-phase={phase}>
       <section className="round-stage" aria-label="Five pictures">
-        <header className="round-lead" aria-live="polite">
-          {round.news.length > 0 && !guessing && <NewsButton news={round.news} onSeen={() => onChange({ ...round, news: [] })} />}
+        <header ref={lead} tabIndex={-1} className="round-lead" aria-live="polite">
+          {round.news.length > 0 && !guessing && (
+            <NewsButton news={round.news} onSeen={() => {
+              onChange({ ...round, news: [] });
+              lead.current?.focus({ preventScroll: true });
+            }} />
+          )}
           {phase === 'choosing' && (
             <>
               <h1>{invitation(host, from)}</h1>
@@ -260,34 +310,46 @@ function Playing({ at, round, me, config, onChange, onStale }: {
                 First, keep the one you like best.
               </p>
               {round.ready.length > 0 ? (
-                <p className="ready"><Crew people={round.ready} size={26} /> {list(round.ready.map((face) => face.name))} kept theirs.</p>
+                <p className="ready"><Crew people={round.ready} size={26} most={5} /> {list(round.ready.map((face) => face.name))} kept theirs.</p>
               ) : round.lastTime ? (
                 <p className="ready"><Link to={`/day/${round.lastTime.day}`}>{lastTime(round.lastTime)}</Link></p>
               ) : host?.kind === 'guest' && !from && host.about && <p className="ready">{host.name}: {host.about}</p>}
             </>
           )}
-          {phase === 'waiting' && <h1 ref={lead} tabIndex={-1}>Good pick.</h1>}
+          {phase === 'waiting' && <h1>Good pick.</h1>}
           {phase === 'guessing' && (current ? (
-            <Question key={current.id} mind={current} letters={letters.get(current.id)} hint={host?.hint ?? ''} over={over} heading={lead} />
+            <Question key={current.id} mind={current} letters={letters.get(current.id)} hint={host?.hint ?? ''} over={over} />
           ) : (
-            <><h1 ref={lead} tabIndex={-1}>That’s everybody. Sure?</h1><p>Tap a face to move it.</p></>
+            <>
+              <h1>That’s everybody. Sure?</h1>
+              {passed.length < open.length && <p>Tap a face to move it.</p>}
+              {passed.length > 0 && (
+                <div className="passed">
+                  {passed.slice(0, 6).map((mind) => (
+                    <button key={mind.id} type="button" onClick={() => setAsking(mind.id)} data-about={mind.id} aria-label={`Have a guess about ${object(mind)} after all`}><Disc who={mind} letters={letters.get(mind.id)} size={34} /></button>
+                  ))}
+                  <p>No idea{passed.length > 6 && ` about ${count(passed.length)}`}. Tap to guess after all.</p>
+                </div>
+              )}
+            </>
           ))}
           {phase === 'done' && (speaking ? (
             <div className="speaking">
               <Disc who={speaking} letters={letters.get(speaking.id)} size={54} />
               <h1>{outcome(round, speaking)}</h1>
             </div>
-          ) : settled ? (
+          ) : opened ? (
             <div>
-              <h1 ref={lead} tabIndex={-1}>{headline(round)}</h1>
-              <p>{explanation(round)}</p>
+              <h1>{headline(shown)}</h1>
+              <p>{explanation(shown)}</p>
             </div>
-          ) : <h1 ref={lead} tabIndex={-1}>Let’s see…</h1>)}
+          ) : <h1>Let’s see…</h1>)}
         </header>
 
         <Board
           cards={cards}
           label={label}
+          about={current?.id}
           onTap={tap}
           tokens={tokens}
           onBroken={(card) => void api.broken(card.id).then(({ pulled }) => {
@@ -301,25 +363,29 @@ function Playing({ at, round, me, config, onChange, onStale }: {
           {phase === 'choosing' && <p>Tap one for a closer look.</p>}
           {phase === 'guessing' && (
             <>
-              {current ? <button type="button" className="button button-soft" onClick={() => place('pass')} disabled={busy}>No idea</button> : <span />}
-              {current && open.length > 1 && <span className="count">{plural(open.filter((mind) => !placed.has(mind.id)).length, 'more', 'more')} to go</span>}
+              {current ? <button type="button" className="button button-soft" onClick={() => place('pass')} aria-disabled={busy} data-about={current.id}>No idea</button> : <span />}
+              {current && open.length > 1 && unsaid.length > 0 && <span className="count">{plural(unsaid.length, 'more', 'more')} to go</span>}
               {!current ? (
-                <button type="button" className="button button-big" onClick={() => void showMe()} disabled={busy} autoFocus>Show me</button>
+                <button type="button" className="button button-big" onClick={() => void showMe()} aria-disabled={busy} autoFocus>Show me</button>
               ) : placed.size > 0 && open.length > 5 && (
-                <button type="button" className="quiet" onClick={() => void showMe()} disabled={busy}>That’s enough, show me</button>
+                <button type="button" className="quiet" onClick={() => void showMe()} aria-disabled={busy}>That’s enough, show me</button>
               )}
             </>
           )}
-          {phase === 'done' && settled && !speaking && <Pass round={round} me={me} config={config} late={open.filter((mind) => mind.kind === 'friend' && mind.chosen)} onAsk={askAgain} />}
+          {/* It takes longer the more friends there are, and some would rather not wait. */}
+          {phase === 'done' && !opened && fresh.length > 2 && (
+            <button type="button" className="quiet" onClick={() => { setOut(new Set(fresh.map((mind) => mind.id))); setLatest(null); }}>All at once</button>
+          )}
+          {phase === 'done' && opened && <Pass round={shown} me={me} config={config} late={open.filter((mind) => mind.kind === 'friend' && mind.chosen)} onAsk={askAgain} />}
         </footer>
       </section>
 
-      {answers && settled && (
-        <Answers round={round} answers={answers} letters={letters} me={me} config={config} asking={guessing} onAsk={askAgain} onReport={setReporting} />
+      {answers && opened && (
+        <Answers round={shown} answers={answers} letters={letters} me={me} config={config} asking={guessing} onAsk={askAgain} onReport={setReporting} />
       )}
 
       {viewing !== null && (
-        <Viewer cards={cards} start={viewing} onKeep={(card) => void keep(card)} onReport={(card) => { setViewing(null); setReporting(card); }} onClose={() => setViewing(null)} />
+        <Viewer cards={cards} start={viewing} onKeep={(card) => void keep(card)} onReport={(card) => { putDown(); setReporting(card); }} onClose={putDown} />
       )}
       {reporting && (
         <Report cards={[reporting]} onClose={() => setReporting(null)} onDone={(pulled) => {
@@ -332,13 +398,13 @@ function Playing({ at, round, me, config, onChange, onStale }: {
 }
 
 /** Who it's about now, and everything there is to go on. */
-function Question({ mind, letters, hint, over, heading }: { mind: Mind; letters?: string; hint: string; over: boolean; heading: Ref<HTMLHeadingElement> }) {
+function Question({ mind, letters, hint, over }: { mind: Mind; letters?: string; hint: string; over: boolean }) {
   const known = record(mind);
   return (
     <div className="question-bar">
       <Disc who={mind} letters={letters} size={58} />
       <div>
-        <h1 ref={heading} tabIndex={-1}>{question(mind, over)}</h1>
+        <h1>{question(mind, over)}</h1>
         {mind.kind === 'host' && hint ? <p>“{hint}”</p>
           : !mind.chosen && mind.kind === 'friend' ? <p>They haven’t looked yet, so you’ll find out later.</p>
           : <p>{known || (mind.kind === 'friend' ? 'Tap a picture. You’ll get to know them.' : 'Tap a picture.')}</p>}

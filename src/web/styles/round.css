@@ -15,11 +15,11 @@
   border: calc(var(--disc, 40px) * 0.065) solid #fff; box-shadow: 0 2px 6px rgb(40 10 50 / 0.35); user-select: none;
 }
 .disc[data-kind='host'] { font: 400 calc(var(--disc, 40px) * 0.54) / 1 var(--display); }
-.disc[data-kind='you'] { background: #1d1a5e; color: #fff; font-size: calc(var(--disc, 40px) * 0.34); }
+.disc:is([data-kind='you'], [data-kind='more']) { background: #1d1a5e; color: #fff; font-size: calc(var(--disc, 40px) * 0.34); }
 /* A seat that's still empty. */
 .disc[data-faded] { background: none; color: var(--ink-soft); border: 2px dashed currentColor; box-shadow: none; }
-.crew { display: inline-flex; vertical-align: middle; }
-.crew .disc + .disc { margin-left: -7px; }
+.crew { display: inline-flex; flex-wrap: wrap; row-gap: 3px; padding-left: 7px; vertical-align: middle; }
+.crew .disc { margin-left: -7px; }
 
 .number {
   display: grid; place-items: center; width: var(--number, 36px); height: var(--number, 36px); border-radius: 50%; background: var(--tomato); color: #fff;
@@ -40,9 +40,10 @@
 
 .round-lead { position: relative; display: grid; align-content: center; justify-items: start; gap: 5px; min-height: 140px; padding: 4px 10px; }
 .round-lead h1 { font-size: clamp(1.75rem, 7.6vw, 2.9rem); }
-.round-lead h1:focus { outline: 0; }
+.round-lead:focus { outline: 0; }
 .round-lead p { font-size: 1.06rem; line-height: 1.35; }
 .ready { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.ready .crew { flex: none; }
 .speaking, .question-bar { display: flex; align-items: center; gap: 14px; }
 .question-bar > div { display: grid; gap: 4px; min-width: 0; }
 .question-bar .disc { align-self: start; margin-top: 2px; }
@@ -68,6 +69,10 @@
 
 .round-foot { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px 14px; min-height: 62px; padding: 2px 8px; }
 .round-foot > p { font-weight: 560; }
+/* Those they had no idea about, for second thoughts. */
+.passed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; font-weight: 600; }
+.passed button { flex: none; border-radius: 50%; }
+.passed p { flex: 1 1 11ch; margin-left: 5px; }
 .round-foot .count { font-weight: 640; font-variant-numeric: tabular-nums; }
 .button-soft { background: var(--table-up); color: var(--ink); }
 @media (max-width: 520px) {
@@ -132,7 +137,7 @@
 .people tbody th { display: flex; align-items: center; gap: 12px; min-width: 118px; padding-left: 0; font-weight: 700; font-size: 1.08rem; line-height: 1.15; overflow-wrap: anywhere; }
 .said { display: flex; flex-wrap: wrap; gap: 16px 24px; padding: 4px 0 4px 7px; }
 .said li { display: flex; align-items: center; gap: 13px; font-weight: 700; font-size: 1.08rem; }
-.not-yet { display: grid; line-height: 1.25; }
+.not-yet { display: grid; max-width: 15ch; line-height: 1.25; }
 .not-yet small { font-size: 0.86rem; color: var(--ink-soft); }
 .slip { position: relative; display: inline-block; flex: none; }
 .slip img { width: 52px; height: 52px; object-fit: cover; border: 3px solid #fff; border-radius: 4px; background: #fff; box-shadow: 0 2px 5px rgb(61 12 60 / 0.35); }
@@ -148,6 +153,7 @@
 .story-words { display: grid; align-content: center; gap: 10px; max-width: 58ch; }
 .story-words h3 { font: 400 1.45rem / 1.12 var(--display); }
 .story-words > p:not(.credit, .share-line) { font-size: 1.06rem; }
+.by-host { display: flex; align-items: center; gap: 12px; max-width: 58ch; margin-bottom: 8px; font-size: 1.06rem; }
 .source { justify-self: start; font-weight: 600; font-size: 0.95rem; }
 .keeps { display: flex; flex-wrap: wrap; gap: 6px 14px; font-weight: 640; }
 .keeps li { display: inline-flex; align-items: center; gap: 7px; }
@@ -203,6 +209,7 @@
 .field-row { grid-template-columns: 1fr auto; align-items: center; }
 .field-row label { grid-column: 1 / -1; }
 .colours { display: flex; flex-wrap: wrap; gap: 8px; }
-.colours button { width: 40px; height: 40px; border-radius: 50%; background: var(--face); border: 3px solid #fff; box-shadow: 0 1px 4px rgb(40 10 50 / 0.3); transition: scale 0.12s; }
-.colours button:hover { scale: 1.08; }
-.colours button[aria-checked='true'] { box-shadow: 0 0 0 3px var(--ink); }
+.colours input { appearance: none; margin: 0; width: 40px; height: 40px; border-radius: 50%; background: var(--face); border: 3px solid #fff; box-shadow: 0 1px 4px rgb(40 10 50 / 0.3); cursor: pointer; transition: scale 0.12s; }
+.colours input:hover { scale: 1.08; }
+.colours input:checked { box-shadow: 0 0 0 3px var(--ink); }
+.colours input:focus-visible { outline-offset: 5px; border-radius: 50%; }

@@ -106,8 +106,8 @@ h1, h2, h3, p, li, .button, .quiet, .keepers { overflow-wrap: anywhere; }
 .quiet:hover { color: var(--ink); text-decoration-color: currentColor; }
 .quiet[aria-disabled='true'] { opacity: 0.5; cursor: default; }
 .icon-button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
-.icon-button:hover:not(:disabled) { background: var(--line); }
-.icon-button:disabled { opacity: 0.28; }
+.icon-button:hover:not(:disabled, [aria-disabled='true']) { background: var(--line); }
+.icon-button:is(:disabled, [aria-disabled='true']) { opacity: 0.28; cursor: default; }
 .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 /* ── Frame ─────────────────────────────────────────────────────────────── */
@@ -175,8 +175,8 @@ h1, h2, h3, p, li, .button, .quiet, .keepers { overflow-wrap: anywhere; }
 .report-cards img { width: 100%; height: 130px; object-fit: cover; }
 .report-reasons { display: grid; gap: 8px; }
 .report-reasons button { display: grid; padding: 12px 16px; border-radius: 12px; background: var(--table); }
-.report-reasons button:hover:not(:disabled) { background: var(--table-down); }
-.report-reasons button:disabled { opacity: 0.45; }
+.report-reasons button:hover:not(:disabled, [aria-disabled='true']) { background: var(--table-down); }
+.report-reasons button:is(:disabled, [aria-disabled='true']) { opacity: 0.45; }
 .report-reasons span { font-size: 0.875rem; color: var(--ink-soft); }
 
 @media (prefers-reduced-motion: reduce) {

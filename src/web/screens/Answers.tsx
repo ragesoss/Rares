@@ -1,6 +1,6 @@
 import { type CSSProperties, useState } from 'react';
 import { imageUrl } from '../../shared/rules.ts';
-import type { Answers as Result, BlindCard, Config, Me, Mind, Round, RoundCard } from '../../shared/types.ts';
+import type { Answers as Result, BlindCard, Config, Host, Me, Mind, Round, RoundCard } from '../../shared/types.ts';
 import { Icons, Suit } from '../art/Marks.tsx';
 import { Wrapper } from '../art/Wrapper.tsx';
 import { Link } from '../components/Bits.tsx';
@@ -46,10 +46,23 @@ export function Answers({ round, answers, letters, me, config, asking, onAsk, on
       )}
       <section className="stories">
         <h2>What you were looking at</h2>
+        {round.host && <Chooser host={round.host} />}
         <ol>{answers.cards.map((entry, index) => <Story key={entry.card.id} round={round} entry={entry} number={index + 1} letters={letters} onReport={onReport} />)}</ol>
       </section>
       <Next round={round} me={me} config={config} />
     </div>
+  );
+}
+
+/** Whose choice these were. On a day nobody hosts it was everybody's, and there's nobody to thank. */
+function Chooser({ host }: { host: Host }) {
+  if (host.kind === 'crowd') return null;
+  if (host.kind === 'house') return <p className="fine">Picked, and written about, by the AI that helped build this game. <Link to="/about#hosts">More on that</Link></p>;
+  return (
+    <p className="by-host">
+      <Disc who={{ id: 'host', name: host.name, colour: 0, kind: 'host' }} size={46} />
+      <span><strong>{host.name}</strong> picked these five. {host.about && `“${host.about}” `}{host.url && <a href={host.url} target="_blank" rel="noreferrer">{siteOf(host.url)}</a>}</span>
+    </p>
   );
 }
 
@@ -86,6 +99,7 @@ function People({ round, friends, letters, asking, onAsk }: { round: Round; frie
                 <td>
                   {friend.guess === null && friend.chosen ? (asking ? '?' : <button type="button" className="button" onClick={onAsk}>Guess</button>)
                     : kept ? <Slip round={round} card={kept} mark={verdict === 'right' || verdict === 'wrong' ? verdict : undefined} />
+                    : friend.kept !== null ? <span className="not-yet">Pulled from play since</span>
                     : <span className="not-yet">Not yet{guess && <small>You said {numberIn(round, guess.id)}</small>}</span>}
                 </td>
                 <td>{ofYou ? <Slip round={round} card={ofYou} mark={ofYou.id === mine ? 'right' : 'wrong'} /> : ''}</td>
@@ -145,9 +159,9 @@ function Story({ round, entry, number, letters, onReport }: { round: Round; entr
             {keepers.map(({ who, label }) => <li key={who.id}><Disc who={who} letters={letters.get(who.id)} size={28} />{label}</li>)}
           </ul>
         )}
-        {(story || (card.description && card.description !== card.name)) && <p>{story || card.description}</p>}
+        {(story || (card.description === card.name ? '' : card.description)).split('\n').map((paragraph, index) => paragraph && <p key={index}>{paragraph}</p>)}
         {source && siteOf(source) !== siteOf(card.page) && <a className="source" href={source} target="_blank" rel="noreferrer">Read more at {siteOf(source)}</a>}
-        {round.day !== null && (
+        {plays > (round.day === null ? 1 : 0) && (
           <p className="share-line">
             {plays >= 10 ? `${percent(share)} kept this one${closed ? '' : ' so far'}` : `Kept by ${count(keeps)} of ${plural(plays, 'player')}${closed ? '' : ' so far'}`}
             {card.id === winner && <strong>, more than any other</strong>}.

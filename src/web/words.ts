@@ -23,6 +23,8 @@ export function list(names: readonly string[], most = 3): string {
 
 /** The one line that explains the game. */
 export function invitation(host: Host | null, from: Face | null): string {
+  // Whoever passed this on has left, and nobody else is known to have kept one.
+  if (!host && !from) return 'Five pictures. Which one would you keep?';
   const who = from?.name || host?.name || (host?.kind === 'house' ? 'We' : '');
   return who ? `Five pictures. ${who} kept one. Guess which.` : 'Five pictures. One wins the day. Guess which.';
 }
@@ -39,7 +41,7 @@ export function record({ right, of, ...mind }: Mind): string {
   return `You’ve been right about ${object(mind)} ${right === 1 ? 'once' : `${count(right)} times`} out of ${count(of)}.`;
 }
 
-/** Where a picture lies on the table, which is what everybody calls it by. */
+/** Where a picture lies on the table, which is what everybody calls it by. 0 if it has been pulled from play since. */
 export const numberIn = (round: Round, card: number | null): number => round.cards.findIndex((entry) => entry.id === card) + 1;
 
 export type Verdict = 'right' | 'wrong' | 'unsaid' | 'waiting';
@@ -53,9 +55,10 @@ export function verdictOn(mind: Mind): Verdict {
 /** One person's pick comes out. */
 export function outcome(round: Round, mind: Mind): string {
   const verdict = verdictOn(mind);
-  const kept = `${subject(mind)} kept number ${numberIn(round, mind.kept)}.`;
+  const [number, said] = [numberIn(round, mind.kept), typeof mind.guess === 'number' ? numberIn(round, mind.guess) : 0];
+  const kept = number > 0 ? `${subject(mind)} kept number ${number}.` : `${subject(mind)} kept one that has been pulled from play since.`;
   if (verdict === 'right') return `${kept} You knew!`;
-  return verdict === 'wrong' ? `${kept} You said ${numberIn(round, mind.guess as number)}.` : kept;
+  return verdict === 'wrong' && said > 0 ? `${kept} You said ${said}.` : kept;
 }
 
 export interface Score {
@@ -80,7 +83,8 @@ export function headline(round: Round): string {
   const { right, of, waiting } = scoreOf(minds);
   const known = minds.filter((mind) => ['right', 'wrong'].includes(verdictOn(mind)));
   if (minds.length === 0) {
-    const others = answers?.others.length ?? 0;
+    // A pack of one's own, which has the same address as the link to it.
+    const others = answers && round.day === null && answers.link === round.id ? answers.plays - 1 : 0;
     return others > 0 ? `${plural(others, 'person', 'people')} opened your five` : 'You kept yours';
   }
   if (of === 0) {
@@ -99,7 +103,7 @@ export function headline(round: Round): string {
 /** What goes with the headline: the answers, in a sentence or two. */
 export function explanation(round: Round): string {
   const { minds, answers } = round;
-  const parts: string[] = [];
+  const parts = round.mine !== null && numberIn(round, round.mine) === 0 ? ['The one you kept has been pulled from play since.'] : [];
   const lead = minds.find((mind) => mind.kind !== 'friend');
   if (lead && lead.kept !== null) {
     parts.push(outcome(round, lead).replace(' You knew!', ''));
@@ -123,8 +127,8 @@ export function readers(round: Round): string {
   const { of, right, said } = answers.readers;
   const start = `${plural(of, 'person has', 'people have')} guessed yours`;
   if (right === of) return `${start}, and ${of === 1 ? 'was' : of === 2 ? 'both were' : 'all were'} right.`;
-  const [favorite] = said;
-  if (right === 0) return of === 1 ? `${start}, and said ${numberIn(round, favorite!.card)}.` : `${start}. Nobody was right.`;
+  const number = numberIn(round, said[0]!.card);
+  if (right === 0) return of > 1 ? `${start}. Nobody was right.` : number > 0 ? `${start}, and said ${number}.` : `${start}, and got it wrong.`;
   return `${start}, and ${count(right)} ${right === 1 ? 'was' : 'were'} right.`;
 }
 

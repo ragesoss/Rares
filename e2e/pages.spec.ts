@@ -46,7 +46,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await sayAnything(page);
       await check(page, 'sure?');
       await showMe(page);
-      await expect(page.getByRole('heading', { name: 'What you were looking at' })).toBeVisible();
+      // Without the movement, but one at a time all the same.
+      await expect(page.getByRole('heading', { name: 'What you were looking at' })).toBeVisible({ timeout: 15_000 });
       await check(page, 'answers');
       await page.getByRole('button', { name: 'Post the five' }).click();
       await expect(page.getByAltText(/^Five numbered pictures/)).toBeVisible();
@@ -84,8 +85,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
       await check(page, 'reveal');
       const [{ card }] = await (await page.request.get(`${DEMO}/api/binder`)).json();
-      const { id } = await (await page.request.get(`${DEMO}/api/me`)).json();
-      for (const path of ['/binder', '/gallery', '/finders', `/p/${id}`, `/card/${card.id}`, '/about', '/nowhere']) await visit(page, path);
+      const me = await (await page.request.get(`${DEMO}/api/me`)).json();
+      for (const path of ['/binder', '/gallery', '/finders', `/p/${me.page}`, `/card/${card.id}`, '/about', '/nowhere']) await visit(page, path);
     });
 
     test('both desks', async ({ page, request }, { project }) => {
@@ -156,7 +157,7 @@ test('no name is too long for a phone', async ({ page, browser }) => {
   await sayAnything(page);
   await showMe(page);
   await expect(page.getByRole('heading', { name: 'What you were looking at' })).toBeVisible();
-  const { id } = await (await page.request.get('/api/me')).json();
+  const me = await (await page.request.get('/api/me')).json();
   const [{ card }] = await (await page.request.get('/api/binder')).json();
   await page.request.put('/api/me/nickname', { data: { nickname: 'Ann', colour: 2 } });
   const { code } = await (await page.request.post('/api/groups', { data: { name: 'Us' } })).json();
@@ -176,13 +177,23 @@ test('no name is too long for a phone', async ({ page, browser }) => {
     const text = route.request().url().includes('/api/gallery') ? JSON.stringify({ cards: [card], total: 1, next: null }) : await response.text();
     await route.fulfill({ response, body: text.replace(/"(name|nickname|author|description|made|story|hint|about|license)":"(?:[^"\\]|\\.)*"/g, `"$1":"${long}"`) });
   });
-  for (const path of ['/', '/friends', `/g/${code}`, '/binder', '/gallery', '/finders', `/p/${id}`, `/card/${card.id}`, '/about']) {
+  for (const path of ['/', '/friends', `/g/${code}`, '/binder', '/gallery', '/finders', `/p/${me.page}`, `/card/${card.id}`, '/about']) {
     await page.goto(path);
     if (path === '/') await expect(page.locator('.people table')).toBeVisible();
     if (path !== '/about') await expect(page.getByText(long).or(page.getByAltText(long)).first()).toBeAttached();
     await page.waitForTimeout(300);
     await fits(page, path);
   }
+});
+
+test('a link can lead to one spot on a page, from here and from outside', async ({ page }) => {
+  await page.goto('/packs');
+  await page.getByRole('link', { name: 'What rare means here' }).click();
+  await expect(page).toHaveURL('/about#rare');
+  await expect(page.getByRole('heading', { name: /rare/i }).first()).toBeInViewport();
+  await page.goto('/nowhere');
+  await page.goto('/about#hosts');
+  await expect(page.getByRole('heading', { name: 'Who picks the five?' })).toBeInViewport();
 });
 
 test('links shared elsewhere come with a title and a picture', async ({ request }) => {

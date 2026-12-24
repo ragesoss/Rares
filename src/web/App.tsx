@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import type { Config, Me, Reveal as Result, SealedPack } from '../shared/types.ts';
 import { ApiError, api } from './api.ts';
 import { Icons } from './art/Marks.tsx';
@@ -6,7 +6,7 @@ import { Link, Problem, Waiting } from './components/Bits.tsx';
 import { Dialog } from './components/Dialog.tsx';
 import { Toast } from './components/Toast.tsx';
 import { setPrefs, usePrefs } from './prefs.ts';
-import { isPlaying, navigate, openPack, usePath } from './router.ts';
+import { isHolding, navigate, pickUp, usePath } from './router.ts';
 import { About } from './screens/About.tsx';
 import { Binder } from './screens/Binder.tsx';
 import { CardPage } from './screens/CardPage.tsx';
@@ -20,7 +20,10 @@ import { Finders, ProfilePage } from './screens/People.tsx';
 import { Reveal } from './screens/Reveal.tsx';
 import { RoundScreen } from './screens/Round.tsx';
 import { type Finish, Session } from './screens/Session.tsx';
+import { keepSteady } from './steady.ts';
 import { complain, loadHello, loadTable, messageOf, refreshIfOld, setHello, setTable, stillHere, toast, useStore } from './store.ts';
+
+keepSteady();
 
 interface Play {
   pack: SealedPack;
@@ -57,12 +60,12 @@ export function App({ notice }: { notice?: ReactNode }) {
   const start = (pack: SealedPack) => {
     if (!play) {
       cameFrom.current = document.activeElement as HTMLElement | null;
-      openPack();
+      pickUp('pack');
     }
     setPlay({ pack });
   };
   const stop = useCallback(() => {
-    if (isPlaying()) history.back();
+    if (isHolding('pack')) history.back();
     else setPlay(null);
   }, []);
   useEffect(() => {
@@ -145,7 +148,9 @@ export function App({ notice }: { notice?: ReactNode }) {
         ) : !me || !config ? (
           <main className="page"><Waiting label="Dealing" /></main>
         ) : (
-          <Screen path={path} me={me} config={config} packs={packs} problem={problem} onOpen={(pack) => void openFromTable(pack)} />
+          <Safe key={path}>
+            <Screen path={path} me={me} config={config} packs={packs} problem={problem} onOpen={(pack) => void openFromTable(pack)} />
+          </Safe>
         )}
         <nav className="tabs" aria-label="Main">
           {TABS.map(({ path: to, name, Icon, also }) => (
@@ -190,6 +195,16 @@ export function App({ notice }: { notice?: ReactNode }) {
       <Toast />
     </>
   );
+}
+
+/** When a page can't be drawn, the rest of the game is still there. */
+class Safe extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError = () => ({ failed: true });
+  override render() {
+    if (!this.state.failed) return this.props.children;
+    return <main className="page"><Problem message="Something went wrong on this page." onRetry={() => location.reload()} /></main>;
+  }
 }
 
 /** A link that would change who this browser is. That takes a yes. */
@@ -260,10 +275,10 @@ function Screen({ path, me, config, packs, problem, onOpen }: {
   const [, section, id = ''] = path.split('/');
   switch (section) {
     case '':
-      return <RoundScreen key="today" id="today" me={me} config={config} />;
+      return <RoundScreen key={me.id} id="today" me={me} config={config} />;
     case 'day':
     case 'guess':
-      return <RoundScreen key={id} id={id} me={me} config={config} />;
+      return <RoundScreen key={`${me.id} ${id}`} id={id} me={me} config={config} />;
     case 'days':
       return <Days />;
     case 'friends':
@@ -277,7 +292,7 @@ function Screen({ path, me, config, packs, problem, onOpen }: {
     case 'gallery':
       return <Gallery />;
     case 'finders':
-      return <Finders mine={me.id} />;
+      return <Finders mine={me.page} />;
     case 'p':
       return <ProfilePage id={id} />;
     case 'card':

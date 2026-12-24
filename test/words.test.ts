@@ -24,7 +24,8 @@ describe('talking about whoever there is to guess', () => {
     expect(invitation(host({ kind: 'guest', name: 'Mia Chen' }), null)).toBe('Five pictures. Mia Chen kept one. Guess which.');
     expect(invitation(host({ kind: 'crowd' }), null)).toBe('Five pictures. One wins the day. Guess which.');
     expect(invitation(host(), { id: 'dana', name: 'Dana', colour: 1 })).toBe('Five pictures. Dana kept one. Guess which.');
-    expect(invitation(null, null)).toContain('One wins');
+    // A pack whose sender has left.
+    expect(invitation(null, null)).toBe('Five pictures. Which one would you keep?');
   });
   it('asks', () => {
     expect(question(house())).toBe('Which one did we keep?');
@@ -69,7 +70,18 @@ describe('telling somebody how they did', () => {
     ['You kept yours', []],
   ])('sums it up: %s', (words, minds) => expect(headline(round(minds))).toBe(words));
   it('counts who opened a pack of your own', () => {
-    expect(headline(round([], { answers: answers({ others: [{ id: 'dana', name: 'Dana', colour: 1, kept: 2 }] }) }))).toBe('1 person opened your five');
+    const pack = (plays: number, over: Partial<Round> = {}) => headline(round([], { id: 'x', day: null, number: null, answers: answers({ plays }), ...over }));
+    expect([pack(1), pack(2), pack(4)]).toEqual(['You kept yours', '1 person opened your five', '3 people opened your five']);
+    // Somebody else's five, and a day with nobody left to guess.
+    expect([pack(4, { id: 'y' }), headline(round([], { answers: answers({ plays: 4 }) }))]).toEqual(['You kept yours', 'You kept yours']);
+  });
+  it('has words for a picture that is no longer there', () => {
+    const [knew, wrong, gone] = [mind({ guess: 9, kept: 9 }), mind({ guess: 5, kept: 9 }), mind({ guess: 9, kept: 5 })];
+    expect([knew, wrong, gone].map((one) => outcome(round([one]), one))).toEqual([
+      'Dana kept one that has been pulled from play since. You knew!', 'Dana kept one that has been pulled from play since. You said 5.', 'Dana kept number 5.',
+    ]);
+    expect(explanation(round([house({ guess: 2, kept: 2 })], { mine: 9 }))).toBe('The one you kept has been pulled from play since. We kept number 2.');
+    expect(readers(round([], { answers: answers({ readers: { of: 1, right: 0, said: [{ card: 9, times: 1 }] } }) }))).toBe('1 person has guessed yours, and got it wrong.');
   });
   it('explains', () => {
     const minds = [house({ guess: 1, kept: 2 }), sam({ guess: 1, chosen: false })];

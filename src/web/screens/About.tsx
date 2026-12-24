@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { REACTIONS, TIERS, dayOf, dayStart } from '../../shared/rules.ts';
 import type { Config } from '../../shared/types.ts';
 import { api } from '../api.ts';
@@ -11,6 +12,8 @@ const ISSUES = 'https://github.com/ragesoss/Rares/issues';
 export function About({ config }: { config: Config }) {
   useTitle('About');
   const { data: stats } = useLoad(() => api.stats(), []);
+  // Whoever follows a link to one part of this from outside gets here before that part does.
+  useEffect(() => document.getElementById(location.hash.slice(1))?.scrollIntoView(), []);
   const turns = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(dayStart(dayOf(Date.now())));
   return (
     <main className="page about">
@@ -26,7 +29,7 @@ export function About({ config }: { config: Config }) {
         <p>New pictures come out at {turns} your time.</p>
       </section>
 
-      <section>
+      <section id="hosts">
         <h2>Who picks the five?</h2>
         <p>Some days have a host. They choose five pictures, keep one themselves, and tell the stories behind them.{config.contact && <> Would you like a day? <a href={config.contact}>Write to us</a>.</>}</p>
         <p>Some days it’s us. Those pictures were chosen, and their stories written, by the AI that helped build this game. Below each story there’s a link, so that you can read more and check it. It can still be wrong. If you spot a mistake, <a href={ISSUES} target="_blank" rel="noreferrer">please say so</a>.</p>

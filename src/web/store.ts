@@ -72,6 +72,19 @@ const inTurn = (work: () => Promise<void>): Promise<void> => {
 };
 /** Who we are. The first time, that makes us somebody. */
 export const loadHello = (): Promise<void> => inTurn(async () => setHello(await api.hello()));
+const NO_COOKIES = 'Your browser isn’t keeping our cookie, and without it we can’t tell who you are. Allow cookies for this page, then try again.';
+let starting: Promise<void> | null = null;
+/**
+ * The server doesn't know us any more, so we start afresh. A browser that refuses cookies would do that with
+ * every request, and be somebody new each time. So we ask twice, and only go on if we're still who we were.
+ */
+export const startAgain = (): Promise<void> =>
+  (starting ??= inTurn(async () => {
+    const [first, second] = [await api.hello(), await api.hello()];
+    if (first.me.id === second.me.id) return setHello(second);
+    set({ me: null, packs: null });
+    throw new ApiError(401, 'cookies', NO_COOKIES);
+  }).finally(() => (starting = null)));
 /** Who we are, and three packs. */
 export const loadTable = (): Promise<void> => inTurn(async () => setTable(await api.table()));
 
@@ -116,8 +129,8 @@ export function toast(text: string): void {
 export const messageOf = (error: unknown): string =>
   error instanceof ApiError ? error.message : 'Something went wrong. Try again in a moment.';
 
-/** Show what went wrong; if the session is gone, start again rather than fail forever. */
+/** Show what went wrong. If the session is gone, start again rather than fail forever. */
 export function complain(error: unknown): void {
   toast(messageOf(error));
-  if (error instanceof ApiError && error.status === 401) void loadHello();
+  if (error instanceof ApiError && error.status === 401) void startAgain();
 }

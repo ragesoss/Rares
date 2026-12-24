@@ -85,6 +85,8 @@ describe('a day', () => {
     world.advance(DAY);
     const news = look(world, ann!).news;
     expect(news).toMatchObject([{ round: yesterday, number: 1, who: { name: 'Bob' }, guess: { id: 104 }, kept: { id: 105 } }]);
+    // The same goes for whoever gets to today by its date, but it has no place in a day that is over.
+    expect([look(world, ann!, today()).news, look(world, ann!, yesterday).news]).toEqual([news, []]);
     told(world, ann!, [[yesterday, bob!.id]]);
     expect(look(world, ann!).news).toEqual([]);
   });
@@ -283,6 +285,7 @@ describe('your own link', () => {
     world.advance(DAY);
     // Somebody who had no idea didn't guess.
     expect(look(world, ann).lastTime).toEqual({ day: played, of: 2, right: 1 });
+    expect(look(world, ann, today()).lastTime).toEqual({ day: played, of: 2, right: 1 });
     expect(look(world, ann, played).lastTime).toBeNull();
     expect(look(world, first).lastTime).toBeNull();
     expect(keepCard(world, ann, 203).lastTime).toBeNull();
@@ -326,9 +329,11 @@ describe('your own link', () => {
 
   it('leads nowhere without the right ending', async () => {
     const stranger = await join(world);
-    for (const wrong of ['nonsense', '2031-01-01', dealTable(world, stranger)[0]?.id ?? 'x']) {
+    for (const wrong of ['nonsense', '2019-01-01', dealTable(world, stranger)[0]?.id ?? 'x']) {
       expect(() => look(world, stranger, wrong)).toThrow(/aren’t here|no five on that day/);
     }
+    // Hosts post the link to their day before it comes.
+    expect(() => look(world, stranger, '2031-01-01')).toThrow('That day hasn’t come yet.');
   });
 });
 

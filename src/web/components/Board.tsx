@@ -24,10 +24,12 @@ const SCATTER = [-0.55, 0.9, -1, 0.7, -0.2];
 const clamp = (low: number, value: number, high: number) => Math.min(high, Math.max(low, value));
 
 /** Five pictures on the table, each as large as the others, and whoever kept which. */
-export function Board({ cards, label, onTap, tokens = [], onBroken }: {
+export function Board({ cards, label, about, onTap, tokens = [], onBroken }: {
   cards: readonly RoundCard[];
   /** What a tap does, for people who hear the page. */
   label: (card: RoundCard, number: number) => string;
+  /** Whom a tap is about. Two friends can have the same name. */
+  about?: string;
   onTap: (card: RoundCard, index: number) => void;
   tokens?: readonly Token[];
   onBroken?: (card: RoundCard) => void;
@@ -66,7 +68,7 @@ export function Board({ cards, label, onTap, tokens = [], onBroken }: {
               animate={{ opacity: 1, y: 0, rotate: tilt }}
               transition={{ type: 'spring', stiffness: 300, damping: 26, delay: 0.05 + index * 0.07 }}
             >
-              <button type="button" className="tile" aria-label={label(card, index + 1)} onClick={() => onTap(card, index)}>
+              <button type="button" className="tile" aria-label={label(card, index + 1)} data-about={about} onClick={() => onTap(card, index)}>
                 <Picture card={card} want={Math.round(place.width * Math.min(devicePixelRatio, 2))} alt="" onBroken={() => onBroken?.(card)} />
               </button>
               <b className="number" aria-hidden="true">{index + 1}</b>
@@ -90,7 +92,7 @@ export function Board({ cards, label, onTap, tokens = [], onBroken }: {
             animate={{ ...spot, scale: 1, opacity: 1 }}
             transition={calm ? { duration: 0 } : { type: 'spring', stiffness: 330, damping: 25 }}
           >
-            {token.onLift ? <button type="button" onClick={token.onLift} aria-label={`${token.who.name || 'The host'}, on picture ${index + 1}. Take it back.`}>{disc}</button> : disc}
+            {token.onLift ? <button type="button" onClick={token.onLift} data-about={token.who.id} aria-label={`${nameOf(token.who)}, on picture ${index + 1}. Take it back.`}>{disc}</button> : disc}
             {token.mark && <i aria-hidden="true">{token.mark === 'right' ? <Icons.Right size={13} /> : token.mark === 'wrong' ? <Icons.Close size={12} /> : '…'}</i>}
           </motion.span>
         );
@@ -98,6 +100,8 @@ export function Board({ cards, label, onTap, tokens = [], onBroken }: {
     </div>
   );
 }
+
+export const nameOf = ({ kind, name }: Someone): string => name || (kind === 'crowd' ? 'Most people' : 'The host');
 
 /** Side by side along the bottom edge, closer together when there are many. */
 function spotFor(place: Place, index: number, count: number, face: number): { x: number; y: number } {

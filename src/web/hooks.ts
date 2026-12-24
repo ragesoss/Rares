@@ -28,6 +28,27 @@ export function useLoad<T>(load: () => Promise<T>, inputs: DependencyList) {
   return { data, setData, problem, retry: run };
 }
 
+/** Look again at something that others change: now and then while it's on the screen, and as soon as somebody comes back to it. */
+export function useLookAgain(look: () => void, every = 30_000): void {
+  const latest = useRef(look);
+  latest.current = look;
+  useEffect(() => {
+    let at = Date.now();
+    const lookAfter = (age: number) => {
+      if (document.visibilityState !== 'visible' || Date.now() - at < age) return;
+      at = Date.now();
+      latest.current();
+    };
+    const timer = setInterval(() => lookAfter(every / 2), every);
+    const back = () => lookAfter(5_000);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [every]);
+}
+
 /** How much room an element has, measured before anything is drawn in it. */
 export function useSize(element: RefObject<HTMLElement | null>): { width: number; height: number } | null {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);

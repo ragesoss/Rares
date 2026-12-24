@@ -47,9 +47,12 @@ test('nothing gives the answer away before the guess', async ({ page }) => {
   expect(after.answers).toBeNull();
 });
 
-test('having no idea is fine', async ({ page }) => {
+test('having no idea is fine, and so is having one after all', async ({ page }) => {
   await page.goto('/');
   await keep(page, 4);
+  await say(page, 'Which one did we keep?', 'no idea');
+  await expect(page.getByText('Tap a face to move it.')).toBeHidden();
+  await page.getByRole('button', { name: 'Have a guess about us after all' }).click();
   await say(page, 'Which one did we keep?', 'no idea');
   await showMe(page);
   await expect(page.getByRole('heading', { name: 'Here’s who kept what' })).toBeVisible();
@@ -147,11 +150,13 @@ test('the day changes while somebody is looking', async ({ page }) => {
   await asked;
 });
 
-test('a day that never was says so', async ({ page }) => {
+test('a day that never was says so, and so does one that is still to come', async ({ page }) => {
   for (const day of ['nonsense', '2026-13-45', '2020-01-01']) {
     await page.goto(`/day/${day}`);
     await expect(page.getByText(/There was no five on that day\.|Those five pictures aren’t here/)).toBeVisible();
   }
+  await page.goto('/day/2099-01-01');
+  await expect(page.getByText('That day hasn’t come yet. Its five are still a secret.')).toBeVisible();
 });
 
 test('a friend who follows a link guesses whoever sent it', async ({ page, browser }) => {
@@ -212,7 +217,10 @@ test('a day somebody missed can still be played', async ({ page }) => {
   await keep(page, 2);
   await sayAnything(page, false);
   await showMe(page);
-  await expect(page.getByRole('heading', { name: 'Here’s who kept what' })).toBeVisible();
+  // Whoever has seen enough people for one day doesn't have to wait for all of them.
+  await expect(page.getByRole('heading', { name: /kept number \d\.$/ })).toBeVisible();
+  await page.getByRole('button', { name: 'All at once' }).click();
+  await expect(page.getByRole('heading', { name: 'Here’s who kept what' })).toBeVisible({ timeout: 1_000 });
   await page.getByRole('link', { name: 'Earlier days' }).click();
   await expect(day.getByText('You kept one')).toBeVisible();
 });
