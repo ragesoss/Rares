@@ -2,7 +2,7 @@
   "name": "rares",
   "version": "1.0.0",
   "private": true,
-  "description": "A pack-opening game that finds the great stuff buried in Wikimedia Commons.",
+  "description": "Five pictures a day. Keep one, and guess which ones your friends kept.",
   "license": "MIT",
   "type": "module",
   "engines": {

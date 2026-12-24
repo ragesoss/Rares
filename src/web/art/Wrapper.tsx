@@ -1,7 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useId } from 'react';
 import type { ThemeId } from '../../shared/themes.ts';
-import { themeName } from '../../shared/themes.ts';
 
 const W = 240;
 const H = 340;
@@ -63,7 +62,7 @@ interface Design {
   art: ReactNode;
 }
 
-const DESIGNS: Record<ThemeId | 'daily', Design> = {
+const DESIGNS: Record<ThemeId, Design> = {
   wild: {
     back: TOMATO, lines: ['Wild'], size: 84, y: 202, fill: SUN, edge: INK, tilt: -9, note: '#fff',
     art: (
@@ -242,31 +241,11 @@ const DESIGNS: Record<ThemeId | 'daily', Design> = {
       </g>
     ),
   },
-  daily: {
-    back: SUN, lines: ['5'], size: 210, y: 252, fill: TOMATO, edge: WHITE, note: INK,
-    art: (
-      <>
-        <path d={rays(120, 176, 24, 400, 3)} fill="#ffe07a" />
-        <path d={star(120, 178, 24, 108, 96, 0)} fill={INK} />
-      </>
-    ),
-  },
 };
 
-export const wrapperColor = (theme: ThemeId | 'daily'): string => DESIGNS[theme].back;
-
-/** As much as goes on one line of a pack. Chinese and Japanese letters take up twice the room. */
-function fit(text: string): string {
-  const letters = [...text];
-  let room = 28;
-  const end = letters.findIndex((letter) => (room -= letter > '\u2e7f' ? 2 : 1) < 0);
-  return end === -1 ? text : `${letters.slice(0, end - 1).join('').trimEnd()}…`;
-}
-
 /** A sealed pack. `piece` renders just the torn-off strip or what is left under it. */
-export function Wrapper({ theme, note, piece, className, style }: {
-  theme: ThemeId | 'daily';
-  note?: string;
+export function Wrapper({ theme, piece, className, style }: {
+  theme: ThemeId;
   piece?: 'strip' | 'body';
   className?: string;
   style?: CSSProperties;
@@ -311,7 +290,7 @@ export function Wrapper({ theme, note, piece, className, style }: {
           ))}
         </g>
         <text x="120" y="305" textAnchor="middle" fontFamily="Archivo Variable" fontWeight="750" fontSize="13" fill={design.note}>
-          {note ? fit(note) : '5 picture cards'}
+          5 picture cards
         </text>
         <rect width={W} height="24" fill={`url(#${id}p)`} />
         <rect y={H - 24} width={W} height="24" fill={`url(#${id}p)`} />

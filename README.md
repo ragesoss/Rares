@@ -1,10 +1,22 @@
 # Rares
 
-![Rares: open a pack, keep one picture](public/og.png)
+![Five numbered pictures on a pink table, and the words: Five pictures. I kept one. Guess which.](public/og.jpg)
 
-Wikimedia Commons holds more than 150 million free files, and hardly anyone has looked at most of them. Rares is a game about finding the good ones.
+Every day there are five new pictures, the same for everybody. You keep one. Then you guess which ones your friends kept, and they guess yours.
 
-You open a pack of five pictures, compare them two at a time, and keep the one you'd rather have. You choose blind: no titles, no authors, no awards until you've decided. The card you keep goes into a new pack for a stranger who has never seen it. If they keep it too, it climbs a tier.
+There's always a beautiful one, a strange one, a funny one, a moving one and a fascinating one, so people disagree. You choose blind: no titles, no likes, and no peeking at what anybody else kept. Afterwards you find out who kept what, and what you were all looking at.
+
+The pictures come from Wikimedia Commons, which holds more than 150 million free files. Hardly anyone has looked at most of them. Every choice becomes open data, so playing helps to find the good ones.
+
+## How it works
+
+**Every day has somebody to guess.** A host chooses the five, keeps one, and tells the stories afterwards. Some days that's a guest with a day of their own. On other days it's the house. When the house has run out of days, the pictures come from the players' own finds, and you guess which one most people will keep.
+
+**Groups don't need accounts.** You start one, send its link to a chat, and whoever opens it can join, up to twenty people. After your guesses the game writes a note for the chat that says who is still missing and gives nothing away. It also keeps track of who reads whom best.
+
+**Anybody can be asked to guess yours.** Every player gets a link with their own pick behind it, and the five pictures show up in the chat along with it. Whoever follows it keeps one first, and guesses then.
+
+**Packs are where the pictures come from.** You open a pack of five, compare them two at a time, and keep the last one standing. That card goes into a new pack for a stranger who has never seen it. If they keep it too, it climbs a tier.
 
 | Tier | Picked by | Survives |
 | --- | --- | --- |
@@ -12,11 +24,9 @@ You open a pack of five pictures, compare them two at a time, and keep the one y
 | Rare | 2 people | 1 in 25 |
 | Epic | 3 people | 1 in 125 |
 | Legendary | 4 people | 1 in 625 |
-| Mythic | a whole Daily Five | one a day |
+| Mythic | everybody, on its day | one a day |
 
-So rarity isn't a dice roll. It's a count of people who picked the same picture out of five without knowing anything about it, and every step up is a new pair of eyes. Whoever keeps a card first is credited as its finder, and everyone who kept it early scores as it climbs.
-
-The last tap of a pack says what the picture is good for: beautiful, strange, funny, moving or fascinating. Commons doesn't record that anywhere.
+So rarity isn't a dice roll. It's a count of people who picked the same picture out of five without knowing anything about it. The last tap of a pack says what the picture is: beautiful, strange, funny, moving or fascinating. Commons doesn't record that anywhere, and it's what Today's five needs.
 
 ## Run it
 
@@ -28,9 +38,9 @@ npm run build
 npm start          # http://localhost:8787
 ```
 
-A new checkout comes with about 2,200 cards to play with, and fetches more from Commons as it runs. Pictures always load from Wikimedia's servers; only their descriptions are stored.
+A new checkout comes with two weeks of days, about 2,200 cards for packs, and it fetches more from Commons as it runs. Players' browsers load the pictures from Wikimedia's servers. Only the descriptions are stored.
 
-To see it with other people around, run `npm run demo` after building. The other players are simulated, every page says so, and nothing is saved.
+To see it with other people around, run `npm run demo` after building. Everybody else in it is simulated, every page says so, and nothing is saved.
 
 ## Put it online
 
@@ -41,48 +51,68 @@ docker build -t rares .
 docker run -p 8787:8787 -v rares:/data \
   -e PUBLIC_URL=https://rares.example \
   -e WIKIMEDIA_USER_AGENT="Rares/1.0 (https://rares.example; you@rares.example)" \
+  -e CONTACT=you@rares.example \
   -e ADMIN_TOKEN=something-long-and-random \
   rares
 ```
 
-Put a web server with HTTPS in front of it. Run one copy only, because SQLite wants a single writer on a local disk. That also rules out Toolforge's shared storage; a Cloud VPS instance is a better home on Wikimedia's side.
+Put a web server with HTTPS in front of it. Run one copy only, because SQLite wants a single writer on a local disk. That also rules out Toolforge's shared storage. On Wikimedia's side, a Cloud VPS instance is a better home.
+
+**Don't leave out `WIKIMEDIA_USER_AGENT`.** Wikimedia's picture server turns away programs that don't say who runs them and how to reach that person. People could still play, but links in chats would come with the same picture every day instead of the day's five.
 
 | Variable | What it does |
 | --- | --- |
-| `PUBLIC_URL` | The address people use. Needed for links, cookies and sign-in behind a proxy. |
-| `WIKIMEDIA_USER_AGENT` | How the server introduces itself to Commons. Wikimedia asks for contact details here and may block clients that leave them out. |
-| `ADMIN_TOKEN` | Opens the review page for reported pictures at `/review`. |
+| `PUBLIC_URL` | The address people use. Links, cookies and sign-in need it when there's a proxy in front. |
+| `WIKIMEDIA_USER_AGENT` | How the server introduces itself to Commons. It has to include contact details. |
+| `CONTACT` | An email or web address for people who would like to host a day. The About page shows it. |
+| `ADMIN_TOKEN` | Opens the desk at `/desk`. |
 | `TRUST_PROXY` | Set to `1` behind a proxy, so sign-ups are limited per visitor and not for everyone at once. |
 | `WIKIMEDIA_CLIENT_ID`, `WIKIMEDIA_CLIENT_SECRET` | Turn on signing in with a Wikimedia account. |
 | `DATABASE_PATH` | Where the data lives. `data/rares.db` unless you say otherwise. |
 | `STOCK_LEVEL` | Unseen cards to keep ready per theme. 400 by default. |
-| `RESTOCK` | Set to `off` to stop fetching new cards. |
+| `RESTOCK` | Set to `off` and the server never talks to Commons: no new cards, and no pictures of the five for links. |
 | `PORT`, `HOST` | 8787 on every interface by default. |
 
 **Signing in with Wikimedia** is optional. Register an OAuth 2.0 client at [Special:OAuthConsumerRegistration](https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose/oauth2) on Meta, with `https://your.site/auth/wikimedia/callback` as the callback and "User identity verification only" as the grant.
 
 **Back it up** with `sqlite3 rares.db ".backup copy.db"`, which is safe while the game is running. The picks people make can't be recreated.
 
-**Check the review page** now and then. A single report takes a picture out of play until someone with the token puts it back or removes it for good.
+## Run the days
+
+Days turn at 08:00 UTC, when most of the Americas are asleep and Europe is having breakfast. The desk at `/desk` is for whoever runs the game.
+
+**Do people come back?** The desk starts with the two numbers that say whether this works: how many groups still play in their second week, and how many groups were started by somebody who came from another one. A group counts as still playing when at least two of its people play on the same day, on at least two days of that week.
+
+**Hosts.** Give somebody a day, and the desk makes a private link for them. Behind it they choose five pictures from a shelf, or bring their own from Commons, write a few lines about each, and keep one. If they don't finish in time, the house steps in, so nobody can leave a day empty.
+
+**Reported pictures.** A report takes a picture out of play until you put it back or remove it for good. Pictures that somebody chose for Today's five stay until a few people have reported them. Otherwise one person could spoil the day for everybody.
+
+### The house's days
+
+The two weeks in [`data/house.ndjson`](data/house.ndjson) were chosen, and their stories written, by the AI that helped build this game. The About page says so. Every story comes with a link for reading more and checking it. That doesn't make it right, so corrections are very welcome.
+
+They are used in order, on days that no guest has taken. To write your own, change the file and restart. Days that have been played stay as they were.
 
 ## The data
 
-Every pick is published under [CC0](https://creativecommons.org/publicdomain/zero/1.0/) as CSV. Each day is added once it is over, at midnight UTC.
+Every choice is published under [CC0](https://creativecommons.org/publicdomain/zero/1.0/) as CSV. A day is added when it's over.
 
-- `/data/cards.csv`: every picture that has been played, with its tier, suit, wins and losses
-- `/data/duels.csv`: every head-to-head, with the winner and how long it took
+- `/data/days.csv`: every Today's five, with what kind each picture was, how many people kept it, and which one the host kept
+- `/data/cards.csv`: every picture that has been in a pack, with its tier, suit, wins and losses
+- `/data/duels.csv`: every head-to-head in a pack, with the winner and how long it took
 - `/data/reactions.csv`: every time somebody called a picture beautiful, strange, funny, moving or fascinating
-- `/daily.xml`: a feed of each day's winner
+- `/daily.xml`: a feed of each day's favorite
 
 `mid` is the file's M-number on Commons, so it joins up with structured data and the query services. Some things to know before you use the numbers:
 
+- **In `days.csv`, look at `position`.** Everybody sees a day's five in the same order, and being first or in the middle of the table may help. Compare within a day, not between days: a good picture among four better ones gets few votes.
+- **`plays` leaves some people out:** those who took less than a second and a half, those who came after the day was over, and whoever had found the picture they kept.
 - **`kept` is 0 when the player threw the whole pack back.** Its last winner beat the other four, and still wasn't worth keeping.
-- **Leave out rows where `counted` is 0.** Those are packs finished in under three seconds, faster than anyone can look at five pictures. The Daily Five isn't timed that way, so go by `ms` there.
-- **`shared` is 1 when a friend sent the pack.** The player still chose blind, but the five weren't dealt at random.
+- **Leave out rows where `counted` is 0.** Those are packs finished in under three seconds, faster than anyone can look at five pictures.
 - **About one pack in seven hides a Featured Picture.** They never climb. They are there as a benchmark: if players didn't keep them well above one time in five, the ladder wouldn't mean much.
-- **Nobody is named, but some packs can be matched to a player.** Packs are numbered afresh in every file and shuffled within each day, so nothing says that two of them were opened by the same person. The site does credit people on the cards they kept, though. Look up the pack that ended with such a card and you see the four pictures it beat, and what the player called it. That is why players get made-up names, and why somebody who signs in with Wikimedia has to ask before their username is shown.
+- **Nobody is named, and nicknames, groups and guesses aren't in there at all.** Today's five comes as totals, because in a small group friends could work out whose pick a single row was. Packs are numbered afresh in every file and shuffled within each day, so nothing says that two of them were opened by the same person. The site does credit people on the cards they kept in packs, though. Look up the pack that ended with such a card and you see the four pictures it beat, and what the player called it. That is why players get made-up names there, and why somebody who signs in with Wikimedia has to ask before their username is shown.
 
-The descriptions of files come from Commons, where they are CC BY-SA. The pictures themselves belong to their authors under the license on the back of each card.
+The descriptions of files come from Commons, where they are CC BY-SA. The pictures themselves belong to their authors, under the license shown with each of them.
 
 ## What gets in
 
@@ -96,15 +126,17 @@ npm run check       # types, unit tests, build
 npm run e2e         # the whole game in real browsers, phone and desktop
 npm run simulate    # does the ladder find good pictures? ask a simulated crowd
 npm run stock       # fetch cards ahead of time, or make a new starter set
+npm run art         # draw the pictures behind shared links again
 npm run preview:build   # a copy that runs in a browser tab, with no server
 ```
 
 | Folder | What's there |
 | --- | --- |
 | `src/shared` | The rules, as pure functions used by everything else |
-| `src/server` | Dealing, scoring, the Daily Five, Commons, the API |
+| `src/server` | Days, guesses, groups, packs, scoring, Commons, the API |
 | `src/web` | The game itself, in React |
 | `src/preview` | The same server running inside the browser |
+| `data` | The house's days and the cards a new copy starts with |
 | `scripts` | The commands above |
 
 If you change how cards climb, run `npm run simulate` before and after. It gives every card a hidden "true" appeal and reports how good the cards in each tier really are.
