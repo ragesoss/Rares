@@ -64,6 +64,9 @@ export async function somebody(browser: Browser): Promise<Page> {
   return page;
 }
 
+/** A short message. While a dialog is closing it's there twice: in the dialog, and on the page behind it. */
+export const toast = (page: Page, text: string | RegExp) => page.locator('.toast', { hasText: text }).last();
+
 /** What the next tap on something that sends or copies would hand over. */
 export const handedOver = (page: Page): Promise<string> =>
   page.evaluate(() => new Promise<string>((done) => {

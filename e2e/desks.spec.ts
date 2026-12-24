@@ -1,5 +1,5 @@
 import type { APIRequestContext } from '@playwright/test';
-import { DEMO, expect, read, test } from './play.ts';
+import { DEMO, expect, read, test, toast } from './play.ts';
 
 const headers = { Authorization: 'Bearer e2e' };
 interface Booking { day: string; guest: { token: string; name: string } | null }
@@ -148,7 +148,7 @@ test('the operator has the last word on a report', async ({ page, request }) => 
   const sent = page.waitForResponse('**/api/reports');
   await dialog.getByRole('button', { name: /privacy/ }).click();
   const { card } = (await sent).request().postDataJSON();
-  await expect(page.getByText('That picture is out of play')).toBeVisible();
+  await expect(toast(page, 'That picture is out of play')).toBeVisible();
 
   const queue = async () => ((await (await request.get(`${DEMO}/api/admin/reports`, { headers })).json()) as { card: { id: number; name: string } }[]);
   const { name } = (await queue()).find((item) => item.card.id === card)!.card;

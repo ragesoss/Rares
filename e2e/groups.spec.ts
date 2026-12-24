@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { DEMO, expect, handedOver, keep, read, say, sayAnything, showMe, somebody, test } from './play.ts';
+import { DEMO, expect, handedOver, keep, read, say, sayAnything, showMe, somebody, test, toast } from './play.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
 
@@ -147,7 +147,7 @@ test('somebody who turns up in a second browser is still the same person', async
   await expect(ben.getByRole('dialog', { name: 'Play on another device' })).toContainText(url);
 
   await chat.goto(url);
-  await expect(chat.getByText('You’re Ben here, too.')).toBeVisible();
+  await expect(toast(chat, 'You’re Ben here, too.')).toBeVisible();
   // Ben has kept one, so what's left are the questions.
   await expect(chat.getByRole('heading', { name: 'Which one did we keep?' })).toBeVisible();
   await chat.goto(link);

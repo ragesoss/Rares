@@ -1,6 +1,6 @@
 import type { Locator, Route } from '@playwright/test';
 import { MIN_PACK_MS } from '../src/shared/rules.ts';
-import { KEPT, choose, expect, handedOver, keep, openPack, picture, read, say, showMe, somebody, standIn, test } from './play.ts';
+import { KEPT, choose, expect, handedOver, keep, openPack, picture, read, say, showMe, somebody, standIn, test, toast } from './play.ts';
 
 test('a new player opens a pack, keeps a card and finds it in the binder', async ({ page }) => {
   await page.goto('/packs');
@@ -225,7 +225,7 @@ test('a late answer to a report leaves the next pack alone', async ({ page }) =>
   await page.getByRole('button', { name: /^Open the .+ pack$/ }).nth(1).click();
   await expect(page.getByRole('img', { name: 'Choice 1 of 4' })).toBeVisible();
   answer();
-  await expect(page.getByText('That picture is out of play')).toBeVisible();
+  await expect(toast(page, 'That picture is out of play')).toBeVisible();
   await choose(page, ['left', 'left', 'left', 'left'], 'Strange');
   await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
 });
@@ -354,7 +354,7 @@ test('a picture that won’t load gets the pack swapped', async ({ page }) => {
     return file === missing ? route.fulfill({ status: 404 }) : route.fallback();
   });
   await openPack(page);
-  await expect(page.getByText('so here’s a different pack')).toBeVisible();
+  await expect(toast(page, 'so here’s a different pack')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Open the .+ pack$/ })).toHaveCount(3);
   missing = 'all is well again';
   await openPack(page);
@@ -444,7 +444,7 @@ test('a player can move to another device', async ({ page, browser }) => {
 
   const other = await somebody(browser);
   await other.goto(url);
-  await expect(other.getByText(/^You’re .+ here, too\.$/)).toBeVisible();
+  await expect(toast(other, /^You’re .+ here, too\.$/)).toBeVisible();
   expect(other.url()).not.toContain('link=');
   await other.goto('/binder');
   await expect(other.locator('.pockets').getByAltText(name)).toBeVisible();
@@ -480,7 +480,7 @@ test('a link never turns anybody into somebody else without asking', async ({ pa
   await expect(other.getByRole('heading', { level: 1 })).toHaveText(name);
   await other.goto(url);
   await dialog.getByRole('button', { name: 'Yes, that’s me' }).click();
-  await expect(other.getByText(`You’re ${theirs} here, too.`)).toBeVisible();
+  await expect(toast(other, `You’re ${theirs} here, too.`)).toBeVisible();
   await other.goto('/binder');
   await expect(other.getByRole('heading', { level: 1 })).toHaveText(theirs);
   await expect(other.locator('.pockets.sheet li')).toHaveCount(1);

@@ -1,4 +1,4 @@
-import { DEMO, expect, handedOver, keep, say, sayAnything, showMe, somebody, test, tile } from './play.ts';
+import { DEMO, expect, handedOver, keep, say, sayAnything, showMe, somebody, test, tile, toast } from './play.ts';
 
 // The server is on its first day, and that one is from the house: a unicorn is number 2, and number 2 is what the house kept.
 
@@ -202,7 +202,7 @@ test('a report goes in without spoiling anybody’s day', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'What’s wrong?' });
   await expect(dialog.getByText('after a few reports if somebody picked it for Today’s five')).toBeVisible();
   await dialog.getByRole('button', { name: /upsetting/ }).click();
-  await expect(page.getByText('Thanks. Someone will check it.')).toBeVisible();
+  await expect(toast(page, 'Thanks. Someone will check it.')).toBeVisible();
   expect(sent).toMatchObject({ card: 136604405, reason: 'sensitive' });
   await expect(page.locator('.tile')).toHaveCount(5);
 });
