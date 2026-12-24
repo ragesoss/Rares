@@ -6,50 +6,81 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { compress } from 'hono/compress';
-import { createApp } from './app.ts';
-import { type NewCard, isGone } from './commons.ts';
+import { type AppOptions, createApp } from './app.ts';
+import { type NewCard, fetchFile, isGone, toNewCard } from './commons.ts';
 import type { Context } from './context.ts';
+import { type HouseFive, loadHouse } from './hosts.ts';
 import { networkOf } from './limits.ts';
-import { addCards } from './stock.ts';
+import { addCards } from './cards.ts';
+import { createPoster } from './poster.ts';
+import { peek } from './rounds.ts';
 
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
-/** Commons asks automated clients to say who they are and how to reach them. Only the operator knows that. */
+/** Wikimedia wants to know who is asking and how to reach them. Only the operator can tell. */
 export const USER_AGENT = process.env.WIKIMEDIA_USER_AGENT ?? 'Rares/1.0';
 export function checkUserAgent(): void {
   if (process.env.WIKIMEDIA_USER_AGENT) return;
-  console.warn('Set WIKIMEDIA_USER_AGENT to a name with contact details, such as "Rares/1.0 (https://your.site; you@your.site)". Wikimedia asks for it and may block clients without one.');
+  console.warn('Set WIKIMEDIA_USER_AGENT to a name with contact details, such as "Rares/1.0 (https://your.site; you@your.site)". Without one Wikimedia hands out no pictures, so links to the game can’t show the day’s five, and searches may be cut off.');
 }
 
-/** A fresh checkout has something to play before Commons has been asked for anything. */
-export function loadStarterSet(ctx: Context): void {
-  const path = `${ROOT}data/starter.ndjson`;
-  if (!existsSync(path) || ctx.db.get('SELECT 1 FROM cards LIMIT 1')) return;
-  const cards = readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as NewCard);
-  console.log(`Loaded ${addCards(ctx, cards)} cards from the starter set`);
+/** An email address or a page, as something to put behind a link. */
+export function contactLink(contact: string | undefined): string | undefined {
+  if (!contact) return undefined;
+  if (/^(https?:\/\/|mailto:)\S+$/i.test(contact)) return contact;
+  if (/^[^\s@:]+@[^\s@]+$/.test(contact)) return `mailto:${contact}`;
+  console.warn('CONTACT should be an email address or a web address, so it was left out.');
+  return undefined;
 }
 
-export function openSite(ctx: Context, onClose: () => void): void {
+export const readLines = <T>(file: string): T[] =>
+  existsSync(`${ROOT}data/${file}`) ? readFileSync(`${ROOT}data/${file}`, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as T) : [];
+
+/** A fresh checkout has something to play before Commons has been asked for anything, and some days of its own to begin with. */
+export function loadPictures(ctx: Context): void {
+  const empty = !ctx.db.get('SELECT 1 FROM cards LIMIT 1');
+  loadHouse(ctx, readLines<HouseFive>('house.ndjson'));
+  if (empty) console.log(`Loaded ${addCards(ctx, readLines<NewCard>('starter.ndjson'))} cards from the starter set`);
+}
+
+export function openSite(ctx: Context, onClose: () => void, extras: Pick<AppOptions, 'welcome'> = {}): void {
   const { env } = process;
   const shellPath = `${ROOT}dist/index.html`;
   const shell = existsSync(shellPath) ? readFileSync(shellPath, 'utf8') : undefined;
   if (!shell) console.warn('No build found, so only the API is up. Run `npm run build` first, or use `npm run dev`.');
 
+  const poster = createPoster({ art: `${ROOT}data/poster.jpg`, userAgent: USER_AGENT });
   const app = createApp({
     ctx,
     publicUrl: env.PUBLIC_URL,
     adminToken: env.ADMIN_TOKEN,
+    contact: contactLink(env.CONTACT),
     wikimedia:
       env.WIKIMEDIA_CLIENT_ID && env.WIKIMEDIA_CLIENT_SECRET
         ? { clientId: env.WIKIMEDIA_CLIENT_ID, clientSecret: env.WIKIMEDIA_CLIENT_SECRET, userAgent: USER_AGENT }
         : undefined,
-    isGone: env.RESTOCK === 'off' ? undefined : (card) => isGone(card, { userAgent: USER_AGENT }),
+    ...(env.RESTOCK === 'off' ? {} : {
+      isGone: (card) => isGone(card, { userAgent: USER_AGENT }),
+      lookUp: async (title, vouched) => {
+        const page = await fetchFile(title, { userAgent: USER_AGENT });
+        return page && toNewCard(page, 'wild', '', { small: true, vouched });
+      },
+      poster,
+    }),
     clientAddress: (c) => {
       const address = env.TRUST_PROXY ? c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() : getConnInfo(c).remote.address;
       return address && networkOf(address);
     },
     shell,
+    ...extras,
   });
+
+  if (env.RESTOCK !== 'off') {
+    // Chats give up on a link's picture after a few seconds, so have today's ready before anybody asks.
+    const warmUp = () => void poster(peek(ctx, 'today')?.cards ?? []).catch((error: unknown) => console.warn(`No picture for today’s link yet (${(error as Error).message})`));
+    warmUp();
+    setInterval(warmUp, 600_000).unref();
+  }
 
   const site = new Hono();
   site.use(compress());

@@ -3,14 +3,11 @@ import {
   adoptWikimedia, authenticate, binder, createLink, feed, forget, goByOwnName, leaders, me, mergePlayers, playerById, profile, redeemLink, register,
   rename, setTopFive,
 } from '../src/server/players.ts';
-import { playDaily, rollOver } from '../src/server/daily.ts';
+import { rollOver } from '../src/server/daily.ts';
 import type { PlayerRow } from '../src/server/db.ts';
-import { friendPack, playFriendPack } from '../src/server/friends.ts';
 import { dealTable } from '../src/server/packs.ts';
-import { DAILY_WIN_POINTS, dayOf } from '../src/shared/rules.ts';
-import { type World, card, choicesFor, createWorld, join, playFor, reload, stockWorld } from './helpers.ts';
-
-const DAY = 86_400_000;
+import { DAILY_WIN_POINTS } from '../src/shared/rules.ts';
+import { DAY, type World, card, createWorld, join, keepCard, look, playFor, reload, stockWorld } from './helpers.ts';
 
 let world: World;
 beforeEach(() => {
@@ -126,11 +123,11 @@ describe('two binders that turn out to be one person’s', () => {
     expect(binder(world, phone.id)).toMatchObject([{ card: { id: 1, tier: 3 }, slot: 1, found: true }]);
   });
 
-  it('count a Daily Five played on both of them once', async () => {
+  it('count a day played on both of them once', async () => {
     world.db.run(`UPDATE cards SET state = 'final', tier = 4, tier_at = id WHERE id BETWEEN 1 AND 10`);
     const vote = (player: PlayerRow, pick: number) => {
       const cards = JSON.parse(rollOver(world)!.cards) as number[];
-      playDaily(world, reload(world, player), dayOf(world.now()), { choices: choicesFor(cards, cards[pick]!), ms: [900, 900, 900, 900], reaction: 'moving' });
+      keepCard(world, player, cards[pick]!);
       return cards[pick]!;
     };
     const backed = vote(phone, 0);
@@ -144,34 +141,30 @@ describe('two binders that turn out to be one person’s', () => {
     expect([phone, laptop].map((player) => me(world, player.id).points)).toEqual([2 + DAILY_WIN_POINTS, 2 + DAILY_WIN_POINTS]);
 
     mergePlayers(world, laptop.id, phone.id);
-    expect(me(world, phone.id)).toMatchObject({ points: 2 + DAILY_WIN_POINTS, kept: 2, streak: 2, dailyPlayed: true });
+    expect(me(world, phone.id)).toMatchObject({ points: 2 + DAILY_WIN_POINTS, kept: 2, streak: 2, playedToday: true });
     expect(binder(world, phone.id).map((entry) => entry.card.id).sort()).toEqual([backed, kept].sort());
     expect(binder(world, phone.id).map((entry) => entry.card.id)).not.toContain(dropped);
     expect(world.db.all('SELECT 1 FROM packs WHERE day IS NOT NULL')).toHaveLength(3);
-    expect(world.db.all('SELECT 1 FROM duels WHERE day IS NOT NULL')).toHaveLength(12);
   });
 
   it('join up a streak kept on two devices', async () => {
     world.db.run(`UPDATE cards SET state = 'final', tier = 4, tier_at = id WHERE id <= 30`);
-    const vote = (player: PlayerRow) => {
-      const cards = JSON.parse(rollOver(world)!.cards) as number[];
-      playDaily(world, reload(world, player), dayOf(world.now()), { choices: choicesFor(cards, cards[0]!), ms: [900, 900, 900, 900], reaction: 'moving' });
-    };
+    const vote = (player: PlayerRow) => keepCard(world, player, (JSON.parse(rollOver(world)!.cards) as number[])[0]!);
     for (const player of [phone, null, laptop, phone, laptop]) {
       if (player) vote(player);
       world.advance(DAY);
     }
     expect([phone, laptop].map((player) => reload(world, player).streak)).toEqual([1, 1]);
     mergePlayers(world, laptop.id, phone.id);
-    expect(me(world, phone.id)).toMatchObject({ streak: 3, dailyPlayed: false });
+    expect(me(world, phone.id)).toMatchObject({ streak: 3, playedToday: false });
   });
 
   it('keep one opinion of a pack they sent to each other', async () => {
     playFor(world, phone, [1, 2, 3, 4, 5], 1);
     const { id } = world.db.get<{ id: string }>('SELECT id FROM packs WHERE player_id = ?', phone.id)!;
-    friendPack(world, laptop, id);
+    look(world, laptop, id);
     world.advance(20_000);
-    playFriendPack(world, reload(world, laptop), id, { choices: choicesFor([1, 2, 3, 4, 5], 2), ms: [900, 900, 900, 900], reaction: 'funny' });
+    keepCard(world, laptop, 2, id);
     expect(me(world, phone.id).friends).toBe(1);
 
     mergePlayers(world, laptop.id, phone.id);

@@ -58,7 +58,19 @@ export interface Me extends PlayerRef {
   /** Things that happened since they last looked, and how many of those were friends opening packs. */
   unseen: number;
   friends: number;
-  dailyPlayed: boolean;
+  /** Have they kept one of Today's five? */
+  playedToday: boolean;
+  /** What friends call them. Only people in their groups, or with a link they made, ever see it. */
+  nickname: string | null;
+  colour: number;
+  groups: number;
+}
+
+/** A player the way friends see them. */
+export interface Face {
+  id: string;
+  name: string;
+  colour: number;
 }
 
 export interface Config {
@@ -66,14 +78,19 @@ export interface Config {
   wikimediaLogin: boolean;
   /** Where links to the game point. Null when this copy has no address anyone else could open. */
   shareUrl: string | null;
+  /** Where to write to whoever runs this copy, for instance to ask for a day to host. */
+  contact: string | null;
 }
 
-export interface Table {
+export interface Hello {
   /** When it was put together, so one that arrives late can't undo a newer one. */
   at: number;
   me: Me;
-  packs: SealedPack[];
   config: Config;
+}
+
+export interface Table extends Hello {
+  packs: SealedPack[];
 }
 
 export type Outcome =
@@ -99,45 +116,149 @@ export interface Reveal {
   /** The hidden Featured Picture in this pack, if there was one. */
   control: { id: number; kept: boolean } | null;
   points: number;
-  /** Set if a friend opened this pack first: who, and which card they kept. */
-  friend: { from: PlayerRef; kept: number } | null;
   /** The pack to pass on, if there is something to compare. */
   share: string | null;
   table: Table;
 }
 
-/** A pack somebody passed on: the same five pictures, opened by more than one person. */
-export interface FriendPack {
+/** Who put a day's five together. Guests come with a name, the house without one. */
+export interface Host {
+  /** On a day nobody hosts, the one to guess is the picture most people keep. */
+  kind: 'guest' | 'house' | 'crowd';
+  name: string;
+  about: string;
+  /** One line to go on. */
+  hint: string;
+  url: string | null;
+}
+
+/** A picture in a round, with a plain description for people who can't see it. */
+export interface RoundCard extends BlindCard {
+  alt: string;
+}
+
+/** Somebody to guess, and how that went. The host of a day is "host", or "crowd" when there isn't one. */
+export interface Mind extends Face {
+  kind: 'host' | 'crowd' | 'friend';
+  /** Have they kept one yet? */
+  chosen: boolean;
+  /** The card you said, or that you had no idea. Null until you've been asked. */
+  guess: number | 'pass' | null;
+  /** The card they did keep. Nobody is told before they have had their own guess. */
+  kept: number | null;
+  /** How often you've been right about them before. */
+  right: number;
+  of: number;
+  /** What they've kept lately, newest first. */
+  lately: { card: BlindCard; kind: Reaction | null }[];
+  /** What they thought you would keep. */
+  ofYou: number | null;
+  /** News: you guessed, and only found out the answer now. */
+  news: boolean;
+}
+
+/** Five pictures. Keep one, then guess what others kept. Either a day's five or a pack somebody passed on. */
+export interface Round {
+  /** The day, or the pack's id. */
   id: string;
-  theme: ThemeId;
-  from: PlayerRef;
-  /** Present until the player has chosen. */
-  pack: SealedPack | null;
-  result: { mine: number; cards: { card: Card; keepers: PlayerRef[] }[] } | null;
+  day: string | null;
+  /** Days are numbered from the first one, because dates differ around the world. */
+  number: number | null;
+  /** When a day ends. Null for one that has, and for packs. */
+  closesAt: number | null;
+  host: Host | null;
+  /** Whoever sent the link that led here. */
+  from: Face | null;
+  cards: RoundCard[];
+  /** Friends who have already kept one. Not which. */
+  ready: Face[];
+  /** The card you kept. */
+  mine: number | null;
+  /** Empty until you've kept one. */
+  minds: Mind[];
+  /** After your guesses, everything there is to know. */
+  answers: Answers | null;
+  /** What came of older guesses since you last looked. */
+  news: News[];
 }
 
-export interface DailyState {
-  day: string;
-  closesAt: number;
-  /** Present until the player has chosen. */
-  pack: SealedPack | null;
-  result: DailyResult | null;
-  yesterday: CrownedDay | null;
-}
-
-export interface DailyResult {
-  day: string;
+export interface Answers {
   closed: boolean;
   plays: number;
-  cards: { card: Card; keeps: number; share: number }[];
+  /** The favourite, once the day is over. */
   winner: number | null;
-  mine: {
-    kept: number;
-    reaction: Reaction | null;
-    /** For each of the player's four duels, the share of other players who agreed. */
-    duels: { winner: number; loser: number; agree: number | null }[];
-  } | null;
-  streak: number;
+  cards: {
+    card: Card;
+    /** Each picture was picked to be one of the five kinds. */
+    kind: Reaction | null;
+    story: string;
+    /** Where to read more about it, and to check the story. */
+    source: string | null;
+    keeps: number;
+    share: number;
+  }[];
+  /** Of everybody who guessed the host, or everyone's favourite: how many were right. Null while there is no telling. */
+  leader: { of: number; right: number } | null;
+  /** What people thought you would keep, all of them together. */
+  readers: { of: number; right: number; said: { card: number; times: number }[] };
+  /** Others who opened a pack that was passed on. */
+  others: (Face & { kept: number })[];
+  /** The end of the link that lets anyone guess yours. */
+  link: string;
+}
+
+export interface News {
+  round: string;
+  number: number | null;
+  who: Face;
+  guess: BlindCard;
+  kept: BlindCard;
+}
+
+/** How a member of a group is doing at reading the others. */
+export interface Reader {
+  id: string;
+  right: number;
+  of: number;
+}
+
+export interface GroupSummary {
+  code: string;
+  name: string;
+  /** Who's in it, and whether they have kept one of Today's five. */
+  people: (Face & { chosen: boolean })[];
+}
+
+/** What a link to a group shows somebody who isn't in it. */
+export interface GroupInvite extends GroupSummary {
+  member: false;
+  full: boolean;
+}
+
+export interface Group extends GroupSummary {
+  member: true;
+  /** Whoever made it can take people out and change the link. */
+  maker: boolean;
+  /** Today's number. */
+  number: number | null;
+  week: Reader[];
+  ever: Reader[];
+  /** How often others have been right about each of them. */
+  readBy: Reader[];
+  /** How often two of them keep the same picture. */
+  pairs: { a: string; b: string; same: number; of: number }[];
+  /** The kind each of them keeps most. */
+  habits: { id: string; kind: Reaction; times: number; of: number }[];
+  days: { day: string; number: number; cards: BlindCard[]; picks: { id: string; kept: number }[] }[];
+}
+
+/** A day that is over, for looking back or for playing it after all. */
+export interface PastDay {
+  day: string;
+  number: number;
+  host: Host;
+  cards: BlindCard[];
+  mine: number | null;
 }
 
 export interface CrownedDay {
@@ -145,6 +266,57 @@ export interface CrownedDay {
   card: Card;
   share: number;
   plays: number;
+}
+
+/** One of the five on a host's desk. */
+export interface HostPick {
+  card: Card;
+  kind: Reaction;
+  story: string;
+  alt: string;
+}
+
+/** What a host gets to work with, behind their private link. */
+export interface HostDesk {
+  day: string;
+  /** Too late to change anything once it has been played, or once its day went by unfinished. */
+  state: 'open' | 'today' | 'over' | 'missed';
+  name: string;
+  about: string;
+  hint: string;
+  url: string;
+  picks: HostPick[];
+  kept: number | null;
+  /** Everything a day needs is there. */
+  ready: boolean;
+  /** How it went, or is going: how many played, and how many of those who guessed got it right. */
+  result: { plays: number; guessed: number; right: number } | null;
+}
+
+/** A day on the operator's calendar. */
+export interface Booking {
+  day: string;
+  guest: { name: string; token: string; pictures: number; stories: number; ready: boolean } | null;
+  /** Who gets the day as things stand. */
+  plan: 'guest' | 'house' | 'crowd';
+}
+
+/** What the person running the game wants to know. Simulated players don't count. */
+export interface Numbers {
+  number: number;
+  /** For each of the last fourteen days: how many kept one, and how many of them had been there the day before. */
+  days: { day: string; plays: number; guesses: number; back: number }[];
+  /** Of the people who first played a week ago or longer, how many have played in the last seven days. */
+  regulars: { of: number; still: number };
+  groups: {
+    /** Groups by age, without their names, which are nobody else's business. */
+    list: { id: number; made: string; people: number; grewFrom: number | null; days: number[] }[];
+    /** Of the groups that are two weeks old: how many still play together in their second week. */
+    secondWeek: { of: number; still: number };
+    /** Groups made by somebody who first came to play in another group. */
+    grown: number;
+  };
+  house: number;
 }
 
 export interface BinderCard {
@@ -206,6 +378,8 @@ export interface Leader {
 }
 
 export interface Stats {
+  /** Times somebody has kept one of Today's five. */
+  days: number;
   packs: number;
   duels: number;
   players: number;

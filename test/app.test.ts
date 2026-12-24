@@ -1,11 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Hono } from 'hono';
 import { createApp, type AppOptions } from '../src/server/app.ts';
-import type { CardStory, Reveal, Table } from '../src/shared/types.ts';
+import { addDays, dayOf } from '../src/shared/rules.ts';
+import type { Booking, CardStory, Group, Hello, HostDesk, Reveal, Round, Table } from '../src/shared/types.ts';
+import { toNewCard } from '../src/server/commons.ts';
 import { rollOver } from '../src/server/daily.ts';
+import { loadHouse } from '../src/server/hosts.ts';
 import { networkOf } from '../src/server/limits.ts';
-import { addCards } from '../src/server/stock.ts';
-import { type World, card, createWorld, join, makeCard, playFor, stockWorld } from './helpers.ts';
+import { addCards } from '../src/server/cards.ts';
+import { DAY, type World, card, createWorld, houseDay, join, keepCard, makeCard, playFor, stockWorld } from './helpers.ts';
 
 let world: World;
 const SHELL = '<!doctype html><html><head><title>Rares</title><!--meta--></head><body><div id="root"></div></body></html>';
@@ -40,7 +43,167 @@ beforeEach(() => {
   stockWorld(world);
 });
 
-describe('playing over HTTP', () => {
+describe('a day over HTTP', () => {
+  beforeEach(() => {
+    world = createWorld();
+    loadHouse(world, [houseDay(1)]);
+  });
+
+  it('is kept, guessed and answered', async () => {
+    const visitor = browser(start());
+    const { me, config } = await visitor.json<Hello>('/api/hello');
+    expect(me).toMatchObject({ playedToday: false, groups: 0, nickname: null });
+    expect(config.shareUrl).toBe('https://rares.test');
+    // Nobody has asked for packs yet, so none are dealt.
+    expect(world.db.all('SELECT 1 FROM packs')).toEqual([]);
+
+    const round = await visitor.json<Round>('/api/rounds/today');
+    expect(round.cards).toHaveLength(5);
+    const kept = await visitor.json<Round>('/api/rounds/today/keep', { body: { card: 103, ms: 8_000, cards: round.cards.map((entry) => entry.id) } });
+    expect(kept).toMatchObject({ mine: 103, answers: null, minds: [{ id: 'host', kept: null }] });
+    const after = await visitor.json<Round>('/api/rounds/today/guess', { body: { guesses: [['host', 102]] } });
+    expect(after).toMatchObject({ minds: [{ guess: 102, kept: 102, news: true }], answers: { plays: 1 } });
+    await visitor.request('/api/told', { body: { seen: [[round.id, 'host']] } });
+    expect(await visitor.json<Round>('/api/rounds/today')).toMatchObject({ minds: [{ news: false }] });
+    expect((await visitor.json<Hello>('/api/hello')).me).toMatchObject({ id: me.id, playedToday: true, streak: 1 });
+    expect(await visitor.json('/api/rounds')).toEqual([]);
+  });
+
+  it.each([
+    ['keep', { card: 'x' }], ['keep', { card: 999 }], ['guess', { guesses: 'host' }], ['guess', { guesses: [['host']] }], ['guess', { guesses: [['host', 'x']] }],
+  ])('refuses nonsense: %s %j', async (step, body) => {
+    const visitor = browser(start());
+    await visitor.request('/api/hello');
+    if (step === 'guess') await visitor.request('/api/rounds/today/keep', { body: { card: 101, ms: 9_000 } });
+    const response = await visitor.request(`/api/rounds/today/${step}`, { body });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { message: string }).message.length).toBeGreaterThan(10);
+  });
+
+  it('needs somebody to play it', async () => {
+    expect((await start().request('https://rares.test/api/rounds/today')).status).toBe(401);
+  });
+
+  it('brings somebody along for a new visitor, where that is set up', async () => {
+    const welcomed: string[] = [];
+    const visitor = browser(start({ welcome: (player) => void welcomed.push(player.id) }));
+    const { me } = await visitor.json<Hello>('/api/hello');
+    await visitor.request('/api/hello');
+    await visitor.request('/api/table');
+    expect(welcomed).toEqual([me.id]);
+  });
+});
+
+describe('a group over HTTP', () => {
+  it('starts with a name and a link, and grows from there', async () => {
+    const app = start();
+    const [ann, bob] = [browser(app), browser(app)];
+    await ann.request('/api/hello');
+    await bob.request('/api/hello');
+    await ann.request('/api/me/nickname', { method: 'PUT', body: { nickname: 'Ann', colour: 2 } });
+    const made = await ann.json<Group>('/api/groups', { body: { name: 'The Kettles' } });
+    expect(made).toMatchObject({ member: true, name: 'The Kettles', maker: true, people: [{ name: 'Ann', colour: 2 }] });
+
+    expect(await browser(app).json('/api/groups/' + made.code)).toMatchObject({ member: false, people: [{ name: 'Ann' }] });
+    await bob.request('/api/me/nickname', { method: 'PUT', body: { nickname: 'Bob' } });
+    world.advance(60_000);
+    expect(await bob.json(`/api/groups/${made.code}/join`, { body: {} })).toMatchObject({ member: true, maker: false, people: [{}, { name: 'Bob' }] });
+    expect(await ann.json(`/api/groups/${made.code}`, { method: 'PUT', body: { name: 'Sunday lunch' } })).toMatchObject({ name: 'Sunday lunch' });
+    expect(await bob.json('/api/groups')).toMatchObject([{ code: made.code, name: 'Sunday lunch' }]);
+
+    const { code } = await ann.json<Group>(`/api/groups/${made.code}/link`, { body: {} });
+    expect((await bob.request(`/api/groups/${made.code}`)).status).toBe(404);
+    expect((await bob.request(`/api/groups/${code}/leave`, { body: {} })).status).toBe(200);
+    expect(await ann.json(`/api/groups/${code}`)).toMatchObject({ people: [{ name: 'Ann' }] });
+  });
+  it('needs a name for whoever joins, and says so', async () => {
+    const visitor = browser(start());
+    await visitor.request('/api/hello');
+    const response = await visitor.request('/api/me/nickname', { method: 'PUT', body: { nickname: ' ' } });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: 'nickname' });
+  });
+  it('can’t be made by the hundred', async () => {
+    const visitor = browser(start());
+    await visitor.request('/api/hello');
+    let last: Response | undefined;
+    for (let i = 0; i < 21; i++) {
+      last = await visitor.request('/api/groups', { body: { name: 'x' } });
+      const group = (await last.json()) as Group;
+      if (last.ok) await visitor.request(`/api/groups/${group.code}/leave`, { body: {} });
+    }
+    expect(last!.status).toBe(429);
+  });
+});
+
+describe('hosting over HTTP', () => {
+  const headers = { authorization: 'Bearer right' };
+  const page = (title: string) => ({
+    pageid: 777, title,
+    imageinfo: [{
+      url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Snail.jpg', thumburl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Snail.jpg/960px-Snail.jpg',
+      width: 1200, height: 900, mime: 'image/jpeg', timestamp: '2015-01-01T00:00:00Z',
+      extmetadata: { LicenseShortName: { value: 'CC0' }, Artist: { value: 'Somebody' }, ObjectName: { value: 'A snail' } },
+    }],
+  });
+  const book = async (app: Hono, name = 'Robin') => {
+    const day = addDays(dayOf(world.now()), 1);
+    const plan = await browser(app).json<Booking[]>('/api/admin/hosts', { body: { day, name }, headers });
+    return { day, token: plan.find((entry) => entry.day === day)!.guest!.token };
+  };
+
+  it('starts at the operator’s desk, and goes on behind a private link', async () => {
+    const app = start({ adminToken: 'right' });
+    expect((await browser(app).request('/api/admin/hosts')).status).toBe(403);
+    const { day, token } = await book(app);
+    const host = browser(app);
+    expect(await host.json(`/api/host/${token}`)).toMatchObject({ day, name: 'Robin', state: 'open', picks: [] });
+    const kinds = ['beautiful', 'strange', 'funny', 'moving', 'fascinating'];
+    const picks = kinds.map((kind, index) => ({ id: index + 1, kind, story: 'Why not?', alt: '' }));
+    const desk = await host.json<HostDesk>(`/api/host/${token}`, { method: 'PUT', body: { name: 'Robin', hint: 'Snails.', picks, kept: 3 } });
+    expect(desk).toMatchObject({ ready: true, kept: 3 });
+    expect((await host.request('/api/host/nonsense')).status).toBe(404);
+    expect(await browser(app).json('/api/admin/numbers', { headers })).toMatchObject({ groups: { list: [] } });
+    expect(await browser(app).json<Booking[]>(`/api/admin/hosts/${day}`, { method: 'DELETE', headers })).toMatchObject([{ guest: null }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}]);
+    expect((await host.request(`/api/host/${token}`)).status).toBe(404);
+  });
+
+  it('looks pictures up on Commons, whatever was copied', async () => {
+    const asked: [string, boolean][] = [];
+    const app = start({
+      adminToken: 'right',
+      lookUp: async (title, vouched) => {
+        asked.push([title, vouched]);
+        if (title === 'File:Missing.jpg') return null;
+        if (title === 'File:War.jpg') return vouched ? toNewCard(page(title), 'paper', '', { small: true, vouched }) : 'sensitive';
+        if (title === 'File:Trouble.jpg') throw new Error('offline');
+        return toNewCard(page(title), 'paper', '', { small: true });
+      },
+    });
+    const { token } = await book(app);
+    const host = browser(app);
+    const find = (file: unknown, as: Record<string, string> = {}) => host.request(`/api/host/${token}/pictures`, { body: { file }, headers: as });
+    const found = await find('https://commons.wikimedia.org/wiki/File:A_snail.jpg');
+    expect(await found.json()).toMatchObject({ id: 777, name: 'A snail', author: 'Somebody' });
+    expect((await find('https://commons.wikimedia.org/wiki/Main_Page')).status).toBe(400);
+    expect((await find('')).status).toBe(400);
+    expect((await find('Missing.jpg')).status).toBe(404);
+    expect((await find('Trouble.jpg')).status).toBe(429);
+    // What the filter turns away, the operator can let in.
+    expect((await find('War.jpg')).status).toBe(400);
+    expect((await find('War.jpg', { authorization: 'Bearer wrong' })).status).toBe(400);
+    expect((await find('War.jpg', headers)).status).toBe(200);
+    expect(asked.map(([, vouched]) => vouched)).toEqual([false, false, false, false, false, true]);
+  });
+
+  it('says so when it can’t reach Commons', async () => {
+    const app = start({ adminToken: 'right' });
+    const { token } = await book(app);
+    expect(await browser(app).json(`/api/host/${token}/pictures`, { body: { file: 'Snail.jpg' } })).toMatchObject({ error: 'offline' });
+  });
+});
+
+describe('playing packs over HTTP', () => {
   it('starts anyone with a session and three packs, then remembers them', async () => {
     const visitor = browser(start());
     const response = await visitor.request('/api/table');
@@ -55,9 +218,9 @@ describe('playing over HTTP', () => {
 
   it('starts the cookie’s year again on every visit', async () => {
     const visitor = browser(start());
-    await visitor.request('/api/table');
+    await visitor.request('/api/hello');
     const before = visitor.jar.get('rares');
-    const response = await visitor.request('/api/table');
+    const response = await visitor.request('/api/hello');
     expect(response.headers.get('set-cookie')).toMatch(/^rares=.+; Max-Age=31536000/);
     expect(visitor.jar.get('rares')).toBe(before);
   });
@@ -126,7 +289,7 @@ describe('playing over HTTP', () => {
     const app = start({ clientAddress: () => '192.0.2.1' });
     const arrive = async (count: number) => {
       const statuses: number[] = [];
-      for (let i = 0; i < count; i++) statuses.push((await browser(app).request('/api/table')).status);
+      for (let i = 0; i < count; i++) statuses.push((await browser(app).request(i % 2 ? '/api/table' : '/api/hello')).status);
       return statuses.filter((status) => status === 200).length;
     };
     expect(await arrive(110)).toBe(100);
@@ -148,7 +311,7 @@ describe('card pages', () => {
     const story = await visitor.json<CardStory>('/api/cards/1');
     expect(story).toMatchObject({ wins: 4, losses: 0, mine: false, reactions: { strange: 1 }, climbs: [{ tier: 1 }] });
   });
-  it('do not spoil today’s Daily Five', async () => {
+  it('do not spoil Today’s five', async () => {
     const row = rollOver(world)!;
     const [id] = JSON.parse(row.cards) as number[];
     world.db.run('UPDATE cards SET tier = 3 WHERE id = ?', id!);
@@ -183,13 +346,39 @@ it.each([
   expect(networkOf(address)).toBe(network);
 });
 
+describe('the picture for a link', () => {
+  it('shows the five behind it, and something else when there are none', async () => {
+    const asked: number[][] = [];
+    const app = start({
+      poster: async (cards) => {
+        asked.push(cards.map((entry) => entry.id));
+        return new Uint8Array([1, 2, 3]);
+      },
+    });
+    const response = await app.request('https://rares.test/five/today.jpg');
+    expect(response.headers.get('content-type')).toBe('image/jpeg');
+    expect(await response.arrayBuffer()).toHaveProperty('byteLength', 3);
+    expect(asked).toEqual([JSON.parse(rollOver(world)!.cards)]);
+    for (const path of ['nonsense', '2020-01-01']) {
+      const missing = await app.request(`https://rares.test/five/${path}.jpg`);
+      expect([missing.status, missing.headers.get('location')]).toEqual([302, '/og.jpg']);
+    }
+  });
+  it('is never worth an error', async () => {
+    const quiet = vi.spyOn(console, 'error').mockReturnValue();
+    const response = await start({ poster: () => Promise.reject(new Error('Commons is down')) }).request('https://rares.test/five/today.jpg');
+    expect(response.headers.get('location')).toBe('/og.jpg');
+    quiet.mockRestore();
+  });
+});
+
 describe('open data', () => {
   const download = async (name: string) => {
     const response = await start().request(`https://rares.test/data/${name}.csv`);
     const text = await response.text();
     return { response, text, rows: text.trim().split('\n').slice(1).map((line) => line.split(',')) };
   };
-  const endDay = () => world.advance(86_400_000);
+  const endDay = () => world.advance(DAY);
   /** Finished packs by the thousand: each of the first 500 cards, kept once by each of these people. */
   const longDay = (players: { id: string }[]) => {
     for (const { id } of players) {
@@ -200,18 +389,39 @@ describe('open data', () => {
     }
   };
 
+  it('says how each day’s five did, once it’s over, and no more than that', async () => {
+    world = createWorld();
+    loadHouse(world, [houseDay(1)]);
+    const players = await Promise.all(Array.from({ length: 5 }, () => join(world)));
+    [103, 103, 102, 105].forEach((id, index) => void keepCard(world, players[index]!, id));
+    expect((await download('days')).rows).toEqual([['']].slice(1));
+    endDay();
+    // Too late to count.
+    keepCard(world, players[4]!, 101, '2026-06-01');
+    const { text } = await download('days');
+    expect(text).toBe(`day,position,mid,kind,host,hosts_pick,plays,keeps
+2026-06-01,1,M101,beautiful,house,0,4,0
+2026-06-01,2,M102,strange,house,1,4,1
+2026-06-01,3,M103,funny,house,0,4,2
+2026-06-01,4,M104,moving,house,0,4,0
+2026-06-01,5,M105,fascinating,house,0,4,1
+`);
+    // Whatever single people kept isn't in there, and neither is what they guessed.
+    expect((await download('duels')).rows).toEqual([]);
+    expect((await download('reactions')).rows).toEqual([]);
+  });
   it('has every duel, and no trace of who chose', async () => {
     const player = await join(world);
     playFor(world, player, [1, 2, 3, 4, 5], 3);
     endDay();
     const { response, text, rows } = await download('duels');
     expect(response.headers.get('content-type')).toMatch(/text\/csv/);
-    expect(text.split('\n')[0]).toBe('day,pack,round,champion,challenger,winner,ms,kept,daily,shared,counted');
+    expect(text.split('\n')[0]).toBe('day,pack,round,champion,challenger,winner,ms,kept,counted');
     expect(rows.map((row) => row.join())).toEqual([
-      '2026-06-01,1,1,M1,M2,M2,900,1,0,0,1',
-      '2026-06-01,1,2,M2,M3,M3,900,1,0,0,1',
-      '2026-06-01,1,3,M3,M4,M3,900,1,0,0,1',
-      '2026-06-01,1,4,M3,M5,M3,900,1,0,0,1',
+      '2026-06-01,1,1,M1,M2,M2,900,1,1',
+      '2026-06-01,1,2,M2,M3,M3,900,1,1',
+      '2026-06-01,1,3,M3,M4,M3,900,1,1',
+      '2026-06-01,1,4,M3,M5,M3,900,1,1',
     ]);
   });
   it('waits until a day is over', async () => {
@@ -233,7 +443,7 @@ describe('open data', () => {
     expect(order.toSorted((a, b) => a - b)).toEqual(winners);
     expect(order).not.toEqual(winners);
     const packs = world.db.all<{ id: string }>('SELECT id FROM packs').map((pack) => pack.id);
-    for (const name of ['duels', 'cards', 'reactions']) {
+    for (const name of ['duels', 'cards', 'reactions', 'days']) {
       const { text } = await download(name);
       for (const secret of [player.id, player.name, ...packs]) expect(text).not.toContain(secret);
     }
@@ -354,6 +564,30 @@ describe('pages', () => {
     expect(html).toContain('<title>&lt;script&gt;alert(1)&lt;/script&gt; $&amp; fox — Uncommon on Rares</title>');
     expect(html).toContain('/1280px-Picture_1.jpg');
     expect(html).not.toContain('<script>alert');
+  });
+  it('ask whoever gets the link to guess', async () => {
+    world = createWorld();
+    loadHouse(world, [houseDay(1)]);
+    const app = start();
+    const title = async (path: string) => {
+      const html = await (await app.request(`https://rares.test${path}`)).text();
+      return { title: /<title>(.*?)<\/title>/.exec(html)![1], image: /og:image" content="(.*?)"/.exec(html)![1], hidden: html.includes('noindex'), html };
+    };
+    expect(await title('/')).toMatchObject({ title: 'Five pictures. We kept one. Guess which.', image: 'https://rares.test/five/2026-06-01.jpg', hidden: false });
+
+    const dana = browser(app);
+    await dana.request('/api/hello');
+    await dana.request('/api/me/nickname', { method: 'PUT', body: { nickname: 'Dana <3' } });
+    const { code } = await dana.json<Group>('/api/groups', { body: { name: 'Lunch & co' } });
+    await dana.request('/api/rounds/today/keep', { body: { card: 104, ms: 9_000 } });
+    const { answers } = await dana.json<Round>('/api/rounds/today/guess', { body: { guesses: [['host', 101]] } });
+    const link = await title(`/guess/${answers!.link}`);
+    expect(link).toMatchObject({ title: 'Five pictures. Dana &lt;3 kept one. Guess which.', image: 'https://rares.test/five/2026-06-01.jpg', hidden: true });
+    expect(link.html).not.toContain('104');
+    expect(await title(`/g/${code}`)).toMatchObject({ title: 'Join Lunch &amp; co on Rares', hidden: true });
+    expect((await title(`/g/${code}`)).html).toContain('Dana &lt;3 is in.');
+    // A link that leads nowhere is still a page.
+    expect(await title('/guess/nonsense')).toMatchObject({ title: 'Rares', image: 'https://rares.test/og.jpg' });
   });
   it('do not give away undiscovered cards', async () => {
     expect(await (await start().request('https://rares.test/card/7')).text()).not.toContain('Picture 7');

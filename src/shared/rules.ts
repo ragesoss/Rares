@@ -22,7 +22,7 @@ export const TIERS = [
 
 export const TIER = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4, mythic: 5 } as const;
 
-/** Legendaries leave the packs. The only way up from there is to win a Daily Five. */
+/** Legendaries leave the packs. The only way up from there is to be everyone's favourite of Today's five. */
 export const TOP_PACK_TIER = TIER.epic;
 
 export const tierName = (tier: number): string => TIERS[clampTier(tier)]!.name;
@@ -79,11 +79,14 @@ export const climbPoints = (from: number, to: number): number => Math.max(0, wor
 /** Keeping anything at all is worth one point. */
 export const KEEP_POINTS = 1;
 
-/** Everybody who picked the winner of a Daily Five gets the same flat bonus. */
+/** Everybody who kept the picture that wins the day gets the same flat bonus. */
 export const DAILY_WIN_POINTS = 10;
 
-/** Below this many plays a Daily Five has no winner; its cards go back into play. */
+/** Below this many plays a day has no winner; its cards go back into play. */
 export const MIN_DAILY_PLAYS = 3;
+
+/** Nobody has looked at five pictures sooner than this. Such a pick stands, but isn't counted. */
+export const MIN_LOOK_MS = 1_500;
 
 /** Packs finished faster than this were not looked at. They are recorded but don't move cards. */
 export const MIN_PACK_MS = 3_000;
@@ -105,16 +108,50 @@ export function rankFor(points: number): { name: string; at: number; next: { nam
   return { ...RANKS[index]!, next: next ? { ...next } : null };
 }
 
-/** A Daily Five belongs to a UTC date, so everyone on Earth gets the same one. */
-export const dayOf = (time: number): string => new Date(time).toISOString().slice(0, 10);
-export const dayStart = (day: string): number => Date.parse(`${day}T00:00:00Z`);
-export const addDays = (day: string, days: number): string => dayOf(dayStart(day) + days * 86_400_000);
+/**
+ * Today's five is the same five for everyone on Earth, and the next one arrives at 08:00 UTC: midnight
+ * in California, breakfast in Europe, early afternoon in India. At midnight UTC it would change in the
+ * middle of an American evening, with half a family still to play.
+ */
+const TURNOVER = 8 * 3_600_000;
+const DAY = 86_400_000;
 
-/** Monday 00:00 UTC of the week containing `time`. */
+/** A day goes by the date on which it starts. */
+export const dayOf = (time: number): string => new Date(time - TURNOVER).toISOString().slice(0, 10);
+export const dayStart = (day: string): number => Date.parse(`${day}T00:00:00Z`) + TURNOVER;
+export const addDays = (day: string, days: number): string => dayOf(dayStart(day) + days * DAY);
+export const isDay = (text: string): boolean => /^\d{4}-\d\d-\d\d$/.test(text) && !Number.isNaN(Date.parse(text)) && addDays(text, 0) === text;
+
+/** When the week that `time` falls in began, on a Monday. */
 export function weekStart(time: number): number {
-  const midnight = dayStart(dayOf(time));
-  const weekday = (new Date(midnight).getUTCDay() + 6) % 7;
-  return midnight - weekday * 86_400_000;
+  const day = dayOf(time);
+  const weekday = (new Date(day).getUTCDay() + 6) % 7;
+  return dayStart(addDays(day, -weekday));
+}
+
+/** A group is people who know each other. Anything bigger is an audience, and that is what a link of your own is for. */
+export const GROUP_SIZE = 20;
+export const GROUPS_EACH = 8;
+
+/** Friends go by a name of their own choosing and one of this many colours. */
+export const NICKNAME_LENGTH = 20;
+export const GROUP_NAME_LENGTH = 32;
+export const COLOURS = 8;
+
+/** How much a host can say, in characters. */
+export const HOST_LIMITS = { name: 40, about: 120, hint: 120, url: 300, story: 600, alt: 250 } as const;
+
+/** What somebody typed, fit to print on one line. Null when there is nothing to see. */
+export function tidyLine(text: unknown, limit: number): string | null {
+  if (typeof text !== 'string') return null;
+  const line = text
+    .normalize('NFC')
+    // Invisible characters can turn the rest of a page back to front. Two of them hold emoji and some alphabets together.
+    .replace(/(?![\u200c\u200d])\p{Cf}/gu, '')
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ')
+    .trim();
+  const cut = [...line].slice(0, limit).join('').trim();
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(cut) ? cut : null;
 }
 
 /**

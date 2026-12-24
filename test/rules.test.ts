@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TIERS, addDays, climbPoints, dayOf, eyeScore, imageUrl, isChoiceList, rankFor, replay, weekStart, worth,
+  TIERS, addDays, climbPoints, dayOf, dayStart, eyeScore, imageUrl, isChoiceList, isDay, rankFor, replay, tidyLine, weekStart, worth,
 } from '../src/shared/rules.ts';
 
 describe('replaying a pack', () => {
@@ -42,13 +42,32 @@ describe('ranks', () => {
 });
 
 describe('days', () => {
-  it('turn over at midnight UTC', () => {
-    expect(dayOf(Date.parse('2026-12-31T23:59:59Z'))).toBe('2026-12-31');
+  it('turn over at eight in the morning UTC, when it’s night in America and breakfast in Europe', () => {
+    expect(dayOf(Date.parse('2027-01-01T07:59:59Z'))).toBe('2026-12-31');
+    expect(dayOf(Date.parse('2027-01-01T08:00:00Z'))).toBe('2027-01-01');
+    expect(new Date(dayStart('2027-01-01')).toISOString()).toBe('2027-01-01T08:00:00.000Z');
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2028-03-01', -1)).toBe('2028-02-29');
   });
   it('weeks start on Monday', () => {
     expect(dayOf(weekStart(Date.parse('2026-06-07T23:00:00Z')))).toBe('2026-06-01');
-    expect(dayOf(weekStart(Date.parse('2026-06-01T00:00:00Z')))).toBe('2026-06-01');
+    expect(dayOf(weekStart(Date.parse('2026-06-01T08:00:00Z')))).toBe('2026-06-01');
+    expect(dayOf(weekStart(Date.parse('2026-06-01T07:00:00Z')))).toBe('2026-05-25');
+  });
+  it('are told from other text by looking like one that exists', () => {
+    expect(['2026-06-01', '2026-02-30', '2026-6-1', 'today', '2026-06-01x'].map(isDay)).toEqual([true, false, false, false, false]);
+  });
+});
+
+describe('what people type', () => {
+  it.each([
+    ['  Dana  ', 'Dana'], ['one\ntwo\t three', 'one two three'], ['\u202eevil\u202c', 'evil'], ['👩‍👩‍👧 us', '👩‍👩‍👧 us'], ['e\u0301', 'é'],
+    ['', null], ['\u200b \u2060', null], ['\u200d', null], [42, null], [undefined, null],
+  ])('comes out fit to print: %j', (typed, printed) => {
+    expect(tidyLine(typed, 20)).toBe(printed);
+  });
+  it('is cut between characters, not through one', () => {
+    expect(tidyLine('🐝🐝🐝', 2)).toBe('🐝🐝');
   });
 });
 

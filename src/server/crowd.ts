@@ -3,13 +3,14 @@
  * functions as people do. Never started by the production server, flagged in the database, and
  * left out of every export.
  */
-import { PACK_SIZE, type Choice, REACTIONS, type Reaction, dayOf } from '../shared/rules.ts';
+import { PACK_SIZE, type Choice, REACTIONS, type Reaction } from '../shared/rules.ts';
 import { loadCards, parseIds } from './cards.ts';
 import { type Context, shuffled } from './context.ts';
-import { playDaily, rollOver } from './daily.ts';
+import { rollOver } from './daily.ts';
 import type { PlayerRow } from './db.ts';
 import { climb, dealTable, discard, keep, playPack } from './packs.ts';
-import { playerById, register } from './players.ts';
+import { createPlayer, playerById } from './players.ts';
+import { keepOne } from './rounds.ts';
 
 export interface CrowdOptions {
   /** How good a picture is, roughly from -3 to 3. Bots see this through a haze of personal taste. */
@@ -22,10 +23,10 @@ export interface CrowdOptions {
   reaction?(cardId: number, random: () => number): Reaction;
 }
 
-export async function createCrowd(ctx: Context, size: number, options: CrowdOptions) {
+export function createCrowd(ctx: Context, size: number, options: CrowdOptions) {
   // Bots from an earlier visit pick up where they left off.
   const ids = ctx.db.all<{ id: string }>('SELECT id FROM players WHERE simulated = 1 ORDER BY rowid LIMIT ?', size).map((row) => row.id);
-  while (ids.length < size) ids.push((await register(ctx, { simulated: true })).player.id);
+  while (ids.length < size) ids.push(createPlayer(ctx, { simulated: true }).id);
   const bots = ids.map((id) => ({ id, careless: ctx.random() < (options.careless ?? 0) }));
   const noise = options.noise ?? 0.8;
   const react = options.reaction ?? ((_: number, random: () => number) => REACTIONS[Math.floor(random() * REACTIONS.length)]!.id);
@@ -69,18 +70,16 @@ export async function createCrowd(ctx: Context, size: number, options: CrowdOpti
         keep(ctx, playerById(ctx, bot.id)!, card, react(cardId, ctx.random), index + 1, null);
       }
     },
-    /** Part of the crowd plays today's Daily Five. */
-    playDaily(turnout: number): number {
-      const row = rollOver(ctx);
-      if (!row) return 0;
-      const today = dayOf(ctx.now());
-      const cards = parseIds(row.cards);
+    /** Part of the crowd keeps one of Today's five. */
+    playToday(turnout: number): number {
+      const five = rollOver(ctx);
+      if (!five) return 0;
+      const cards = parseIds(five.cards);
       let played = 0;
       for (const bot of bots) {
         const player = playerById(ctx, bot.id)!;
-        if (player.last_daily === today || ctx.random() > turnout) continue;
-        const { choices, kept } = choose(bot, cards);
-        playDaily(ctx, player, today, { choices, ms: times(), reaction: react(kept, ctx.random) });
+        if (player.last_daily === five.day || ctx.random() > turnout) continue;
+        keepOne(ctx, player, five.day, { card: choose(bot, cards).kept, ms: 4_000 + Math.floor(ctx.random() * 20_000) });
         played++;
       }
       return played;

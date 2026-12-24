@@ -1,23 +1,25 @@
-import { TIERS, addDays, dayOf, eyeScore, weekStart } from '../shared/rules.ts';
-import type { BinderCard, FeedEvent, Leader, Me, Profile } from '../shared/types.ts';
+import { COLOURS, TIERS, addDays, dayOf, eyeScore, weekStart } from '../shared/rules.ts';
+import type { BinderCard, Face, FeedEvent, Leader, Me, Profile } from '../shared/types.ts';
 import type { Reaction } from '../shared/rules.ts';
 import { CARD_COLUMNS, CARD_FROM, type CardWithFinder, loadCards, toCard } from './cards.ts';
 import { type Context, GameError, randomId, sha256 } from './context.ts';
 import { type PlayerRow, transaction } from './db.ts';
+import { leaveAll, mergeMembers } from './groups.ts';
 import { inventName } from './names.ts';
 
-export async function register(ctx: Context, options: { simulated?: boolean } = {}): Promise<Session> {
-  const player = transaction(ctx.db, () => {
+export function createPlayer(ctx: Context, options: { simulated?: boolean } = {}): PlayerRow {
+  return transaction(ctx.db, () => {
     const id = randomId(10);
     const name = inventName(ctx.random, (candidate) => nameTaken(ctx, candidate));
     ctx.db.run(
-      'INSERT INTO players (id, name, simulated, created_at) VALUES (?, ?, ?, ?)',
-      id, name, options.simulated ? 1 : 0, ctx.now(),
+      'INSERT INTO players (id, name, simulated, colour, created_at) VALUES (?, ?, ?, ?, ?)',
+      id, name, options.simulated ? 1 : 0, Math.floor(ctx.random() * COLOURS), ctx.now(),
     );
     return playerById(ctx, id)!;
   });
-  return startSession(ctx, player.id);
 }
+
+export const register = (ctx: Context): Promise<Session> => startSession(ctx, createPlayer(ctx).id);
 
 export interface Session {
   player: PlayerRow;
@@ -46,6 +48,9 @@ export async function authenticate(ctx: Context, token: string | undefined): Pro
 export const playerById = (ctx: Context, id: string): PlayerRow | undefined =>
   ctx.db.get<PlayerRow>('SELECT * FROM players WHERE id = ?', id);
 
+/** What friends see. Somebody who hasn't said what theirs call them goes by the made-up name. */
+export const faceOf = (player: PlayerRow): Face => ({ id: player.id, name: player.nickname ?? player.name, colour: player.colour });
+
 const nameTaken = (ctx: Context, name: string) =>
   ctx.db.get('SELECT 1 FROM players WHERE name = ?', name) !== undefined;
 
@@ -62,7 +67,7 @@ export function award(
   );
 }
 
-/** A streak survives until a whole day passes without a Daily Five. */
+/** A streak survives until a whole day passes without playing Today's five. */
 export function liveStreak(ctx: Context, player: PlayerRow): number {
   const today = dayOf(ctx.now());
   return player.last_daily === today || player.last_daily === addDays(today, -1) ? player.streak : 0;
@@ -86,7 +91,10 @@ export function me(ctx: Context, id: string): Me {
     streak: liveStreak(ctx, player),
     unseen,
     friends,
-    dailyPlayed: player.last_daily === dayOf(ctx.now()),
+    playedToday: player.last_daily === dayOf(ctx.now()),
+    nickname: player.nickname,
+    colour: player.colour,
+    groups: ctx.db.get<{ groups: number }>('SELECT COUNT(*) AS groups FROM members WHERE player_id = ? AND left_at IS NULL', id)!.groups,
   };
 }
 
@@ -177,7 +185,7 @@ export function profile(ctx: Context, id: string): Profile {
             COALESCE(SUM(tier >= 2), 0) AS won
      FROM cards WHERE finder_id = ? AND state != 'pulled'`, id,
   )!;
-  // Whatever is in today's Daily Five stays a secret until it closes, here and on the leaderboard.
+  // Whatever is in Today's five stays a secret until the day is over, here and on the leaderboard.
   const cards = (order: string, limit: number) =>
     ctx.db
       .all<CardWithFinder>(
@@ -278,7 +286,7 @@ export function mergePlayers(ctx: Context, from: string, into: string): void {
   const { db } = ctx;
   transaction(db, () => {
     for (const { id } of db.all<{ id: string }>('SELECT id FROM packs WHERE player_id = ? AND played_at IS NULL', from)) dropPack(ctx, id);
-    // Both may have played the same Daily Five. One play per person stands, with what came of it.
+    // Both may have played the same day. One play per person stands, with what came of it.
     const dailies = db.all<{ id: string; day: string; kept_id: number }>(
       `SELECT id, day, kept_id FROM packs WHERE player_id = ? AND day IN (SELECT day FROM packs WHERE player_id = ? AND day IS NOT NULL)`, from, into,
     );
@@ -318,16 +326,21 @@ export function mergePlayers(ctx: Context, from: string, into: string): void {
     db.run('DELETE FROM events WHERE by_id = player_id AND player_id = ?', into);
     db.run('UPDATE cards SET finder_id = ? WHERE finder_id = ?', into, from);
     db.run('DELETE FROM links WHERE player_id = ?', from);
+    mergeMembers(ctx, from, into);
 
-    const days = db.all<{ day: string }>('SELECT day FROM packs WHERE player_id = ? AND day IS NOT NULL ORDER BY day DESC', into).map((row) => row.day);
+    // A day played after it was over does nothing for a streak.
+    const days = db
+      .all<{ day: string; played_at: number }>('SELECT day, played_at FROM packs WHERE player_id = ? AND day IS NOT NULL ORDER BY day DESC', into)
+      .flatMap((row) => (dayOf(row.played_at) === row.day ? [row.day] : []));
     const gap = days.findIndex((day, index) => day !== addDays(days[0]!, -index));
     db.run(
       `UPDATE players SET streak = ?, last_daily = ?,
+         nickname = COALESCE(nickname, (SELECT nickname FROM players WHERE id = ?)),
          last_played = MAX(last_played, (SELECT last_played FROM players WHERE id = ?)),
          packs = (SELECT COUNT(*) FROM packs WHERE player_id = players.id AND counted = 1 AND played_at IS NOT NULL AND day IS NULL),
          points = (SELECT COALESCE(SUM(points), 0) FROM events WHERE player_id = players.id)
        WHERE id = ?`,
-      gap < 0 ? days.length : gap, days[0] ?? null, from, into,
+      gap < 0 ? days.length : gap, days[0] ?? null, from, from, into,
     );
     db.run('DELETE FROM players WHERE id = ?', from);
   });
@@ -344,7 +357,10 @@ export async function signOut(ctx: Context, token: string | undefined): Promise<
   if (token) ctx.db.run('DELETE FROM sessions WHERE hash = ?', await sha256(token));
 }
 
-/** Erase a player. Their picks stay in the open data, and their name comes off everything those could be matched to. */
+/**
+ * Erase a player. Their picks stay in the open data, and their name comes off everything those could be
+ * matched to. What they guessed about their friends goes, and so does what their friends guessed about them.
+ */
 export function forget(ctx: Context, player: PlayerRow): void {
   const { db } = ctx;
   transaction(db, () => {
@@ -353,8 +369,10 @@ export function forget(ctx: Context, player: PlayerRow): void {
     db.run('UPDATE cards SET finder_id = NULL WHERE finder_id = ?', player.id);
     db.run('UPDATE climbs SET player_id = NULL WHERE player_id = ?', player.id);
     db.run('UPDATE events SET by_id = NULL WHERE by_id = ?', player.id);
+    db.run('DELETE FROM guesses WHERE player_id = ?1 OR about = ?1', player.id);
+    leaveAll(ctx, player.id);
     db.run(
-      `UPDATE players SET name = ?, wm_id = NULL, wm_name = NULL, own_name = 0, points = 0, streak = 0, last_daily = NULL, gone = 1 WHERE id = ?`,
+      `UPDATE players SET name = ?, nickname = NULL, wm_id = NULL, wm_name = NULL, own_name = 0, points = 0, streak = 0, last_daily = NULL, gone = 1 WHERE id = ?`,
       `Former player ${randomId(8)}`, player.id,
     );
   });
@@ -370,7 +388,7 @@ export function tidy(ctx: Context): void {
   db.run('DELETE FROM packs WHERE played_at IS NULL AND held_at < ?', now - 7 * DAY);
   const ghosts = db.all<{ id: string }>(
     `SELECT id FROM players p WHERE created_at < ? AND last_played = 0 AND wm_id IS NULL AND NOT EXISTS
-     (SELECT 1 FROM packs WHERE player_id = p.id UNION SELECT 1 FROM reports WHERE player_id = p.id)`,
+     (SELECT 1 FROM packs WHERE player_id = p.id UNION SELECT 1 FROM reports WHERE player_id = p.id UNION SELECT 1 FROM members WHERE player_id = p.id)`,
     now - 30 * DAY,
   );
   for (const { id } of ghosts) {

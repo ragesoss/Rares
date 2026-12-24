@@ -2,10 +2,11 @@
 import { TIERS, TIER, type Reaction, dayOf, dayStart, isReaction, tierName } from '../shared/rules.ts';
 import { isTheme } from '../shared/themes.ts';
 import type { CardStory, GalleryPage, Stats } from '../shared/types.ts';
-import { CARD_COLUMNS, CARD_FROM, type CardWithFinder, loadCards, toCard } from './cards.ts';
+import { CARD_COLUMNS, CARD_FROM, type CardWithFinder, loadCards, parseIds, toCard } from './cards.ts';
 import { type Context, GameError } from './context.ts';
-import { leaveDaily } from './daily.ts';
-import { type CardRow, type PlayerRow, type SqlValue, transaction } from './db.ts';
+import { hostOf, leaveDaily, notesOf, tally } from './daily.ts';
+import { type CardRow, type DailyRow, type PlayerRow, type SqlValue, transaction } from './db.ts';
+import { hasFinished } from './rounds.ts';
 
 export interface GalleryQuery {
   /** Only cards nobody on Wikimedia seems to have noticed: no badge, and not used in any article. */
@@ -50,7 +51,7 @@ export function gallery(ctx: Context, query: GalleryQuery): GalleryPage {
   };
 }
 
-/** One card's whole history. Cards nobody has found yet, or that are in today's Daily Five, have no page. */
+/** One card's whole history. Cards nobody has found yet have no page, and neither do Today's five until you've seen the answers. */
 export function cardStory(ctx: Context, id: number, viewer: PlayerRow | null): CardStory {
   const row = loadCards(ctx, [id])[0];
   const mine = viewer
@@ -60,7 +61,9 @@ export function cardStory(ctx: Context, id: number, viewer: PlayerRow | null): C
     ? ctx.db.get('SELECT 1 FROM seen WHERE player_id = ? AND card_id = ?', viewer.id, id) !== undefined
     : false;
   if (!row || row.state === 'pulled') throw new GameError(404, 'card', 'There is no card here.');
-  if (row.state === 'daily' && !mine) throw new GameError(403, 'secret', 'This card is in today’s Daily Five. Play it first.');
+  if (row.state === 'daily' && !(viewer && hasFinished(ctx, viewer, id))) {
+    throw new GameError(403, 'secret', 'This picture is one of Today’s five. Play that first.');
+  }
   if (row.tier === TIER.common && !mine && !seen) throw new GameError(404, 'card', 'Nobody has found this card yet.');
 
   const tally = ctx.db.get<{ wins: number; losses: number }>(
@@ -104,6 +107,9 @@ export function stats(ctx: Context): Stats {
   );
   return {
     players: totals.players,
+    days: ctx.db.get<{ days: number }>(
+      `SELECT COUNT(*) AS days FROM packs k JOIN players p ON p.id = k.player_id WHERE k.day IS NOT NULL AND k.kept_id IS NOT NULL ${ctx.demo ? '' : 'AND p.simulated = 0'}`,
+    )!.days,
     packs: totals.packs,
     duels: ctx.db.get<{ duels: number }>('SELECT COUNT(*) AS duels FROM duels WHERE counted = 1')!.duels,
     looked: ctx.db.get<{ looked: number }>(
@@ -122,7 +128,19 @@ export const REPORT_REASONS = ['sensitive', 'person', 'scan'] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 const DAILY_REPORT_LIMIT = 25;
 
-/** One report takes a card out of play at once; a person can put it back later. After that it takes three. */
+/**
+ * One report takes a card out of play at once. A person can put it back later, and after that it takes three.
+ * So does a card that somebody picked for a day, or a single visitor could spoil that day for everyone.
+ * While it's today, it also takes one in a hundred of those who have played.
+ */
+function reportsNeeded(ctx: Context, card: CardRow): number {
+  if (card.state === 'daily') {
+    const { plays } = ctx.db.get<{ plays: number }>('SELECT COUNT(*) AS plays FROM packs WHERE day = ? AND kept_id IS NOT NULL', dayOf(ctx.now()))!;
+    return Math.max(3, Math.ceil(plays / 100));
+  }
+  return card.cleared || card.launch !== 0 ? 3 : 1;
+}
+
 export function report(ctx: Context, player: PlayerRow, cardId: number, reason: ReportReason): { pulled: boolean } {
   const { db } = ctx;
   const card = loadCards(ctx, [cardId])[0];
@@ -136,13 +154,12 @@ export function report(ctx: Context, player: PlayerRow, cardId: number, reason: 
   );
   db.run('INSERT OR IGNORE INTO seen (player_id, card_id) VALUES (?, ?)', player.id, cardId);
   const { open } = db.get<{ open: number }>('SELECT COUNT(*) AS open FROM reports WHERE card_id = ? AND resolved = 0', cardId)!;
-  const needed = card.cleared ? 3 : 1;
-  if (open < needed || card.state === 'pulled') return { pulled: card.state === 'pulled' };
+  if (open < reportsNeeded(ctx, card) || card.state === 'pulled') return { pulled: card.state === 'pulled' };
   pull(ctx, cardId);
   return { pulled: true };
 }
 
-/** Out of play, and out of today's Daily Five if it was in there. */
+/** Out of play, and out of Today's five if it was in there. */
 export function pull(ctx: Context, cardId: number): void {
   transaction(ctx.db, () => {
     const before = leaveDaily(ctx, cardId);
@@ -198,14 +215,15 @@ interface Export {
 
 interface FinishedPack {
   id: string;
-  day: string | null;
-  origin: string | null;
   kept_id: number | null;
   reaction: string | null;
   counted: number;
 }
 
 const DAY = 86_400_000;
+/** The number of the day a moment falls in, written the way the packs_date index has it. */
+const DAY_NUMBER = '(played_at - 28800000) / 86400000';
+const dayAt = (number: number) => dayStart(new Date(number * DAY).toISOString().slice(0, 10));
 
 /**
  * Every pack played before today, a day at a time and shuffled within the day, because their ids are
@@ -213,25 +231,42 @@ const DAY = 86_400_000;
  * from each of those to the ones its player opened just before and after.
  */
 function* finishedPacks(ctx: Context): Generator<{ day: string; packs: FinishedPack[] }, void> {
-  const first = ctx.db.get<{ day: number | null }>('SELECT MIN(played_at / 86400000) AS day FROM packs')!.day;
+  const first = ctx.db.get<{ day: number | null }>(`SELECT MIN(${DAY_NUMBER}) AS day FROM packs`)!.day;
   if (first === null) return;
-  for (let day = first; day < Math.floor(ctx.now() / DAY); day++) {
+  const today = dayStart(dayOf(ctx.now()));
+  for (let day = first; dayAt(day) < today; day++) {
     for (let after = ''; ; ) {
       const packs = ctx.db.all<FinishedPack>(
-        `SELECT k.id, k.day, k.origin, k.kept_id, k.reaction, k.counted FROM packs k JOIN players p ON p.id = k.player_id
-         WHERE k.played_at / 86400000 = ? AND k.id > ? AND p.simulated = 0 ORDER BY k.id LIMIT 500`, day, after,
+        `SELECT id, kept_id, reaction, counted FROM packs
+         WHERE ${DAY_NUMBER} = ? AND id > ? AND player_id NOT IN (SELECT id FROM players WHERE simulated = 1) ORDER BY id LIMIT 500`, day, after,
       );
       if (packs.length === 0) break;
       after = packs.at(-1)!.id;
-      yield { day: dayOf(day * DAY), packs };
+      yield { day: dayOf(dayAt(day)), packs };
     }
   }
 }
 
 /** Nobody is named in these files, not even by a code. See "The data" in the README for what that does and doesn't hide. */
 const EXPORTS: Record<string, Export> = {
+  days: {
+    columns: ['day', 'position', 'mid', 'kind', 'host', 'hosts_pick', 'plays', 'keeps'],
+    // Sums only. In a small group, friends could work out whose pick a single row was.
+    *pages(ctx) {
+      for (const row of ctx.db.all<DailyRow>('SELECT * FROM dailies WHERE closed = 1 ORDER BY day')) {
+        const cards = loadCards(ctx, parseIds(row.cards));
+        const { plays, keeps } = tally(ctx, row.day, cards.filter((card) => card.state !== 'pulled'));
+        const notes = notesOf(row);
+        const host = hostOf(row).kind;
+        yield cards.flatMap((card, index) =>
+          card.state === 'pulled'
+            ? []
+            : [[row.day, index + 1, `M${card.id}`, notes[card.id]?.kind, host === 'crowd' ? '' : host, card.id === row.kept_id ? 1 : 0, plays, keeps.get(card.id) ?? 0]]);
+      }
+    },
+  },
   duels: {
-    columns: ['day', 'pack', 'round', 'champion', 'challenger', 'winner', 'ms', 'kept', 'daily', 'shared', 'counted'],
+    columns: ['day', 'pack', 'round', 'champion', 'challenger', 'winner', 'ms', 'kept', 'counted'],
     *pages(ctx) {
       // A pack's real id is in the links people send each other, so here it is just a number.
       let number = 0;
@@ -245,7 +280,7 @@ const EXPORTS: Record<string, Export> = {
             const pack = known.get(duel.pack_id)!;
             return [
               day, pack.number, duel.round, `M${duel.champion}`, `M${duel.challenger}`, `M${duel.winner}`, duel.ms,
-              pack.kept_id === null ? 0 : 1, pack.day ? 1 : 0, pack.origin ? 1 : 0, pack.counted,
+              pack.kept_id === null ? 0 : 1, pack.counted,
             ];
           });
       }

@@ -33,7 +33,7 @@ export interface NewCard {
   usedOn: { wiki: string; title: string; url: string }[];
   badge: Badge | null;
   uploadedAt: string;
-  /** Day number in the hand-picked run of opening Daily Fives, if it is in one. */
+  /** Set for a card that waits for a day somebody has planned: the number of a day from the house, or -1 for a guest's. */
   launch?: number;
 }
 
@@ -61,30 +61,33 @@ export interface Search {
   badge?: Badge;
 }
 
-/** Query parameters for one random batch of files with everything the parser needs. */
-export function batchParams(query: string, size = 50): Record<string, string> {
-  return {
-    action: 'query',
-    format: 'json',
-    formatversion: '2',
-    generator: 'search',
-    gsrsearch: query,
-    gsrnamespace: '6',
-    gsrsort: 'random',
-    gsrlimit: String(size),
-    prop: 'imageinfo|globalusage|categories',
-    iiprop: 'url|size|mime|timestamp|extmetadata',
-    iiurlwidth: '960',
-    iiextmetadatalanguage: 'en',
-    iiextmetadatafilter:
-      'Artist|LicenseShortName|LicenseUrl|ImageDescription|Assessments|Restrictions|ObjectName|DateTimeOriginal|Credit',
-    gulimit: '500',
-    guprop: 'url|namespace',
-    cllimit: '500',
-    clshow: '!hidden',
-    maxlag: '5',
-  };
-}
+/** Everything the parser needs to know about a file. */
+const DETAILS = {
+  action: 'query',
+  format: 'json',
+  formatversion: '2',
+  prop: 'imageinfo|globalusage|categories',
+  iiprop: 'url|size|mime|timestamp|extmetadata',
+  iiurlwidth: '960',
+  iiextmetadatalanguage: 'en',
+  iiextmetadatafilter:
+    'Artist|LicenseShortName|LicenseUrl|ImageDescription|Assessments|Restrictions|ObjectName|DateTimeOriginal|Credit',
+  gulimit: '500',
+  guprop: 'url|namespace',
+  cllimit: '500',
+  clshow: '!hidden',
+};
+
+/** Query parameters for one random batch of files. */
+export const batchParams = (query: string, size = 50): Record<string, string> => ({
+  ...DETAILS,
+  generator: 'search',
+  gsrsearch: query,
+  gsrnamespace: '6',
+  gsrsort: 'random',
+  gsrlimit: String(size),
+  maxlag: '5',
+});
 
 export interface FetchOptions {
   userAgent: string;
@@ -99,11 +102,15 @@ export class CommonsBusy extends Error {
   }
 }
 
-/** One request, one batch. Throws CommonsBusy when Commons wants us to slow down. */
-export async function fetchBatch(query: string, options: FetchOptions): Promise<CommonsPage[]> {
-  // Identical "random" searches are cached at the edge; a unique id gets a new draw.
-  const params = new URLSearchParams({ ...batchParams(query), requestid: crypto.randomUUID() });
-  const response = await (options.fetch ?? fetch)(`${API}?${params}`, {
+interface Answer {
+  error?: { code: string; info: string };
+  query?: { pages?: CommonsPage[] };
+  continue?: { clcontinue?: string; gucontinue?: string };
+}
+
+/** One request. Throws CommonsBusy when Commons wants us to slow down. */
+async function ask(params: Record<string, string>, options: FetchOptions): Promise<Answer> {
+  const response = await (options.fetch ?? fetch)(`${API}?${new URLSearchParams(params)}`, {
     headers: { 'User-Agent': options.userAgent, Accept: 'application/json' },
     signal: AbortSignal.timeout(30_000),
   });
@@ -111,15 +118,18 @@ export async function fetchBatch(query: string, options: FetchOptions): Promise<
     throw new CommonsBusy(Number(response.headers.get('retry-after')) || 30);
   }
   if (!response.ok) throw new Error(`Commons answered ${response.status}`);
-  const body = (await response.json()) as {
-    error?: { code: string; info: string };
-    query?: { pages?: CommonsPage[] };
-    continue?: { clcontinue?: string; gucontinue?: string };
-  };
+  const body = (await response.json()) as Answer;
   if (body.error) {
     if (body.error.code === 'maxlag') throw new CommonsBusy(Number(response.headers.get('retry-after')) || 5);
     throw new Error(`Commons: ${body.error.info}`);
   }
+  return body;
+}
+
+/** One request, one batch. */
+export async function fetchBatch(query: string, options: FetchOptions): Promise<CommonsPage[]> {
+  // Identical "random" searches are cached at the edge; a unique id gets a new draw.
+  const body = await ask({ ...batchParams(query), requestid: crypto.randomUUID() }, options);
   const pages = body.query?.pages ?? [];
   // Long answers get cut short. After the cut, files lack the categories the filters rely on, or look as
   // if no article used them when plenty do. Leave those for another day. Categories come in order of page
@@ -128,6 +138,41 @@ export async function fetchBatch(query: string, options: FetchOptions): Promise<
   const lastId = clcontinue ? Number(clcontinue.split('|')[0]) : Infinity;
   const lastName = gucontinue?.split('|')[0];
   return pages.filter((page) => page.pageid < lastId && (lastName === undefined || fileKey(page.title) < lastName));
+}
+
+/**
+ * The file somebody means, from whatever they copied: a page on Commons or Wikipedia, the picture itself,
+ * a thumbnail, or just its name.
+ */
+export function fileTitle(text: string): string | null {
+  let name = text.trim();
+  if (/^https?:/i.test(name)) {
+    const { hostname, pathname, hash } = URL.canParse(name) ? new URL(name) : { hostname: '', pathname: '', hash: '' };
+    if (!/(^|\.)wiki(m|p)edia\.org$/i.test(hostname)) return null;
+    const decoded = safeDecode(pathname + hash);
+    name =
+      // The media viewer keeps the file in the last part of the address, and a thumbnail has it in the last part but one.
+      /(?:File|Fichier|Datei|Archivo|Bestand|Image):[^#?]+$/i.exec(decoded)?.[0].replace(/^[^:]+:/, '') ??
+      /\/thumb\/\w\/\w\w\/([^/]+)\/[^/]+$/.exec(decoded)?.[1] ??
+      /\/\w\/\w\w\/([^/]+)$/.exec(decoded)?.[1] ?? '';
+  }
+  name = name.replace(/^(File|Image):/i, '').replaceAll('_', ' ').trim();
+  return name && !/[#<>[\]|{}\n]/.test(name) ? `File:${name[0]!.toUpperCase()}${name.slice(1)}` : null;
+}
+
+function safeDecode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/** One file by its title, or null if Commons has no such thing. */
+export async function fetchFile(title: string, options: FetchOptions): Promise<CommonsPage | null> {
+  const body = await ask({ ...DETAILS, titles: title, redirects: '1' }, options);
+  const page = body.query?.pages?.[0];
+  return page?.pageid && page.imageinfo ? page : null;
 }
 
 /** A file's name the way Commons' database writes it. */
@@ -151,13 +196,20 @@ export async function isGone(card: ImageSource, options: FetchOptions): Promise<
 export type Rejection =
   | 'incomplete' | 'format' | 'small' | 'shape' | 'text' | 'sensitive' | 'person';
 
+export interface Leniency {
+  /** It was picked by hand, so a quarter of the usual pixels will do. */
+  small?: boolean;
+  /** Somebody has looked at the picture and says that it's fine, whatever the words around it suggest. */
+  vouched?: boolean;
+}
+
 /** Turn an API page into a card, or say why it can't be one. */
-export function toNewCard(page: CommonsPage, theme: ThemeId, vein: string): NewCard | Rejection {
+export function toNewCard(page: CommonsPage, theme: ThemeId, vein: string, { small, vouched }: Leniency = {}): NewCard | Rejection {
   const info = page.imageinfo?.[0];
   if (!info?.url || !page.title) return 'incomplete';
   if (info.mime !== 'image/jpeg') return 'format';
   const { width, height } = info;
-  if (width * height < MIN_PIXELS) return 'small';
+  if (width * height < (small ? MIN_PIXELS / 4 : MIN_PIXELS)) return 'small';
   if (width / height > MAX_RATIO || height / width > MAX_RATIO) return 'shape';
 
   const field = (key: string) => plain(String(info.extmetadata?.[key]?.value ?? ''));
@@ -166,11 +218,13 @@ export function toNewCard(page: CommonsPage, theme: ThemeId, vein: string): NewC
   const made = readableDate(field('DateTimeOriginal'));
   const words = [page.title, field('ObjectName'), description, ...categories].join(' \n ');
 
-  if (isText(page.title, categories)) return 'text';
-  if (SENSITIVE.test(words) || SENSITIVE_CATEGORY.test(categories.join('\n'))) return 'sensitive';
-  if (/nazi|insignia/i.test(field('Restrictions'))) return 'sensitive';
   const year = yearOf(made) ?? yearOf(info.timestamp)!;
-  if (isPrivatePerson(field('Restrictions'), categories, `${page.title} ${description}`, year)) return 'person';
+  if (!vouched) {
+    if (isText(page.title, categories)) return 'text';
+    if (SENSITIVE.test(words) || SENSITIVE_CATEGORY.test(categories.join('\n'))) return 'sensitive';
+    if (/nazi|insignia/i.test(field('Restrictions'))) return 'sensitive';
+    if (isPrivatePerson(field('Restrictions'), categories, `${page.title} ${description}`, year)) return 'person';
+  }
 
   const usedOn = (page.globalusage ?? [])
     .filter((use) => (use.ns === undefined ? !use.title.includes(':') : use.ns === '0'))

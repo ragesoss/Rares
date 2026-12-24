@@ -236,6 +236,86 @@ export const MIGRATIONS: readonly string[] = [
   -- How a pack turned out, so a player whose answer got lost on the way can be told again.
   ALTER TABLE packs ADD COLUMN outcome TEXT;
   `,
+  `
+  -- Keep one, then guess what others kept.
+
+  -- What friends call a player, and the colour of their face. Shown to people in their groups and to
+  -- whoever has a link they made, never next to the made-up name on the finders' board.
+  ALTER TABLE players ADD COLUMN nickname TEXT;
+  ALTER TABLE players ADD COLUMN colour INTEGER NOT NULL DEFAULT 0;
+
+  -- When a player had their say about what everybody else kept, and got to see the answers.
+  ALTER TABLE packs ADD COLUMN guessed_at INTEGER;
+
+  -- Who put a day together (JSON, null when nobody did), what they kept, and for each card the kind it
+  -- was picked for, the story and a description: { "<id>": { "kind": …, "story": …, "alt": … } }
+  ALTER TABLE dailies ADD COLUMN host TEXT;
+  ALTER TABLE dailies ADD COLUMN kept_id INTEGER;
+  ALTER TABLE dailies ADD COLUMN notes TEXT NOT NULL DEFAULT '{}';
+
+  -- Fives that somebody has put together, waiting for their day. A guest gets a day and a private link.
+  -- Those from the house have a number instead, and fill the days that nobody hosts.
+  CREATE TABLE fives (
+    id           INTEGER PRIMARY KEY,
+    day          TEXT UNIQUE,
+    token        TEXT UNIQUE,
+    house        INTEGER UNIQUE,
+    name         TEXT NOT NULL DEFAULT '',
+    about        TEXT NOT NULL DEFAULT '',
+    hint         TEXT NOT NULL DEFAULT '',
+    url          TEXT,
+    -- In order: [{ "id": …, "kind": …, "story": …, "alt": … }]
+    cards        TEXT NOT NULL DEFAULT '[]',
+    kept_id      INTEGER,
+    -- The day it was played, once it has been.
+    opened       TEXT,
+    made_at      INTEGER NOT NULL
+  );
+
+  -- What somebody thinks somebody else kept. The round is a day, or the id of a pack that was passed on.
+  -- "about" is a player, "host", or "crowd" for the favourite of the day. No card means no idea.
+  CREATE TABLE guesses (
+    id           INTEGER PRIMARY KEY,
+    round        TEXT NOT NULL,
+    player_id    TEXT NOT NULL REFERENCES players(id),
+    about        TEXT NOT NULL,
+    card_id      INTEGER,
+    -- 1 once the player has seen whether they were right.
+    told         INTEGER NOT NULL DEFAULT 0,
+    at           INTEGER NOT NULL,
+    UNIQUE (round, player_id, about)
+  );
+  CREATE INDEX guesses_player ON guesses(player_id, about);
+  CREATE INDEX guesses_about ON guesses(about, round);
+
+  -- People who play together. The code is the end of the link that lets others in.
+  CREATE TABLE groups (
+    id           INTEGER PRIMARY KEY,
+    code         TEXT NOT NULL UNIQUE,
+    name         TEXT NOT NULL,
+    made_by      TEXT REFERENCES players(id),
+    -- The group its maker was in before, if any. This is how one group turns into two.
+    grew_from    INTEGER REFERENCES groups(id),
+    simulated    INTEGER NOT NULL DEFAULT 0,
+    made_at      INTEGER NOT NULL
+  );
+  CREATE INDEX groups_maker ON groups(made_by);
+  CREATE INDEX groups_grew ON groups(grew_from) WHERE grew_from IS NOT NULL;
+
+  -- Somebody who left keeps a row, or a group that fell apart would look as if it had never been.
+  CREATE TABLE members (
+    group_id     INTEGER NOT NULL REFERENCES groups(id),
+    player_id    TEXT NOT NULL REFERENCES players(id),
+    joined_at    INTEGER NOT NULL,
+    left_at      INTEGER,
+    PRIMARY KEY (group_id, player_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX members_player ON members(player_id);
+
+  -- Days start at 08:00 UTC now.
+  DROP INDEX packs_day;
+  CREATE INDEX packs_date ON packs((played_at - 28800000) / 86400000, id);
+  `,
 ];
 
 export function migrate(db: Db): void {
@@ -299,6 +379,8 @@ export interface PlayerRow {
   simulated: number;
   /** Asked to be forgotten. The row stays, empty, because old choices still point at it. */
   gone: number;
+  nickname: string | null;
+  colour: number;
   created_at: number;
 }
 
@@ -319,4 +401,43 @@ export interface PackRow {
   ms: number | null;
   counted: number;
   outcome: Outcome | null;
+  guessed_at: number | null;
+}
+
+export interface DailyRow {
+  day: string;
+  cards: string;
+  was: string;
+  closed: number;
+  winner_id: number | null;
+  plays: number;
+  share: number | null;
+  host: string | null;
+  kept_id: number | null;
+  notes: string;
+}
+
+export interface FiveRow {
+  id: number;
+  day: string | null;
+  token: string | null;
+  house: number | null;
+  name: string;
+  about: string;
+  hint: string;
+  url: string | null;
+  cards: string;
+  kept_id: number | null;
+  opened: string | null;
+  made_at: number;
+}
+
+export interface GuessRow {
+  id: number;
+  round: string;
+  player_id: string;
+  about: string;
+  card_id: number | null;
+  told: number;
+  at: number;
 }

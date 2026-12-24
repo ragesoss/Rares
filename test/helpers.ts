@@ -3,10 +3,14 @@ import type { Context } from '../src/server/context.ts';
 import { seeded } from '../src/server/crowd.ts';
 import { openDatabase } from '../src/server/db-node.ts';
 import type { CardRow, PackRow, PlayerRow } from '../src/server/db.ts';
+import { type HouseFive, loadHouse } from '../src/server/hosts.ts';
+import { introduce, joinGroup, makeGroup } from '../src/server/groups.ts';
 import { playPack } from '../src/server/packs.ts';
 import { playerById, register } from '../src/server/players.ts';
-import { addCards } from '../src/server/stock.ts';
+import { keepOne, round } from '../src/server/rounds.ts';
+import { addCards } from '../src/server/cards.ts';
 import type { Choice, Reaction } from '../src/shared/rules.ts';
+import type { Round } from '../src/shared/types.ts';
 import { THEMES, type ThemeId } from '../src/shared/themes.ts';
 
 export interface World extends Context {
@@ -79,4 +83,50 @@ export function playFor(
     ms: [900, 900, 900, 900],
     reaction: options.reaction === undefined ? 'strange' : options.reaction,
   });
+}
+
+export const DAY = 86_400_000;
+const KINDS: Reaction[] = ['beautiful', 'strange', 'funny', 'moving', 'fascinating'];
+
+/** A day from the house: cards 100 × number + 1 to 5, one of each kind. It keeps the second, unless told otherwise. */
+export function houseDay(number: number, kept = number * 100 + 2): HouseFive {
+  return {
+    number,
+    hint: `Hint ${number}`,
+    kept,
+    cards: KINDS.map((kind, index) => ({
+      ...makeCard(number * 100 + index + 1, { theme: 'paper' }), kind, story: `Story ${number * 100 + index + 1}`, alt: `Alt ${number * 100 + index + 1}`,
+      source: `https://www.example.org/${number * 100 + index + 1}`,
+    })),
+  };
+}
+
+/** A world where the house has this many days ready. */
+export function hostedWorld(days = 3): World {
+  const world = createWorld();
+  // Out of the way of the ids that house days use.
+  addCards(world, Array.from({ length: 40 }, (_, index) => makeCard(9001 + index, { theme: 'sky' })));
+  loadHouse(world, Array.from({ length: days }, (_, index) => houseDay(index + 1)));
+  return world;
+}
+
+/** Keep one of Today's five, or of the round behind a link. */
+export const keepCard = (world: World, player: PlayerRow, card: number, id = 'today', ms = 9_000): Round =>
+  keepOne(world, reload(world, player), id, { card, ms });
+
+export const look = (world: World, player: PlayerRow, id = 'today'): Round => round(world, reload(world, player), id);
+
+/** People in a group together, by nickname. The first one made it. */
+export async function friends(world: World, ...names: string[]): Promise<{ code: string; people: PlayerRow[] }> {
+  const people: PlayerRow[] = [];
+  let code = '';
+  for (const name of names) {
+    const player = await join(world);
+    introduce(world, player, name);
+    if (code) joinGroup(world, reload(world, player), code);
+    else code = makeGroup(world, reload(world, player), 'The Kettles');
+    world.advance(1_000);
+    people.push(reload(world, player));
+  }
+  return { code, people };
 }

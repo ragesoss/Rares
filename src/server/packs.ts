@@ -109,6 +109,7 @@ function deal(ctx: Context, player: PlayerRow, theme: ThemeId): PackRow | null {
     ms: null,
     counted: 1,
     outcome: null,
+    guessed_at: null,
   };
   ctx.db.run(
     'INSERT INTO packs (id, player_id, theme, tier, cards, control_id, dealt_at, held_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -148,7 +149,7 @@ function findClimbing(ctx: Context, player: PlayerRow, theme: ThemeId, highest: 
   for (let tier = highest; tier > TIER.common; tier--) {
     const cards = ctx.db.all<Candidate>(
       `SELECT c.id, c.author, c.vein FROM cards c
-       WHERE c.state = 'pool' AND c.tier = ? AND c.held_by IS NULL AND (? = 'wild' OR c.theme = ?) AND ${UNSEEN}
+       WHERE c.state = 'pool' AND c.tier = ? AND c.held_by IS NULL AND c.launch = 0 AND (? = 'wild' OR c.theme = ?) AND ${UNSEEN}
        ORDER BY c.tier_at LIMIT 15`,
       tier, theme, theme, player.id,
     );
@@ -160,7 +161,7 @@ function findClimbing(ctx: Context, player: PlayerRow, theme: ThemeId, highest: 
   return { tier: chosen.tier, cards: varied(shuffled(chosen.cards, ctx.random)) };
 }
 
-/** Five cards nobody has picked yet, from as many different places as possible. Those set aside for a Daily Five wait for it. */
+/** Five cards nobody has picked yet, from as many different places as possible. Those set aside for a day wait for it. */
 function findFresh(ctx: Context, player: PlayerRow, theme: ThemeId): number[] {
   const draw = (from: ThemeId, count: number) =>
     ctx.db.all<Candidate>(
@@ -243,7 +244,7 @@ export function playPack(ctx: Context, player: PlayerRow, packId: string, play: 
   const { duels, kept } = replay(parseIds(pack.cards), play.choices);
   const answer = (played: PackRow): Omit<Reveal, 'table'> => {
     const reveal = lookBack(ctx, played, kept);
-    return { ...reveal, friend: null, share: reveal.points > 0 ? pack.id : null };
+    return { ...reveal, share: reveal.points > 0 ? pack.id : null };
   };
   if (pack.played_at !== null) {
     if (isRepeat(ctx, pack, play)) return answer(pack);
@@ -291,7 +292,7 @@ export function playPack(ctx: Context, player: PlayerRow, packId: string, play: 
 }
 
 /** The very same play again: the answer to the first one never reached the player. */
-export function isRepeat(ctx: Context, pack: PackRow, play: Pick<Play, 'choices' | 'reaction'>): boolean {
+function isRepeat(ctx: Context, pack: PackRow, play: Pick<Play, 'choices' | 'reaction'>): boolean {
   const { duels } = replay(parseIds(pack.cards), play.choices);
   const winners = ctx.db.all<{ winner: number }>('SELECT winner FROM duels WHERE pack_id = ? ORDER BY round', pack.id);
   return pack.reaction === play.reaction && duels.every((duel, index) => duel.winner === winners[index]?.winner);
@@ -305,7 +306,7 @@ export const isRushed = (ctx: Context, player: PlayerRow, pack: PackRow): boolea
   ctx.now() - Math.max(pack.dealt_at, playerById(ctx, player.id)!.last_played) < MIN_PACK_MS;
 
 /** Write down what happened in a pack. */
-export function conclude(
+function conclude(
   ctx: Context,
   player: PlayerRow,
   pack: PackRow,
@@ -327,7 +328,7 @@ export function conclude(
 }
 
 /** Everything a player may know about a pack once they have finished it. */
-export function lookBack(ctx: Context, pack: PackRow, kept: number): Omit<Reveal, 'table' | 'friend' | 'share'> {
+function lookBack(ctx: Context, pack: PackRow, kept: number): Omit<Reveal, 'table' | 'share'> {
   const ids = parseIds(pack.cards);
   const cards = new Map(loadCards(ctx, ids).map((row) => [row.id, toCard(ctx, row)]));
   const outcome = pack.outcome ?? 'kept';
@@ -360,7 +361,7 @@ function mulligan(ctx: Context, packId: string): void {
   );
 }
 
-export function recordDuels(
+function recordDuels(
   ctx: Context,
   player: PlayerRow,
   pack: { id: string; day: string | null },
@@ -398,9 +399,9 @@ export function climb(ctx: Context, card: CardRow, to: number, by: string | null
   }
 }
 
-/** Put a card in a player's binder. */
+/** Put a card in a player's binder. In a round of five nobody is asked what for, so there the reaction is null. */
 export function keep(
-  ctx: Context, player: PlayerRow, card: CardRow, reaction: Reaction, basis: number, day: string | null,
+  ctx: Context, player: PlayerRow, card: CardRow, reaction: Reaction | null, basis: number, day: string | null,
 ): void {
   const { db } = ctx;
   const added = db.run(
@@ -410,6 +411,7 @@ export function keep(
   );
   if (added.changes === 0) return;
   award(ctx, player.id, 'keep', card.id, basis, KEEP_POINTS, true);
+  if (reaction === null) return;
   // The crowd decides what a card is good for; ties go to the latest opinion.
   const suit = db.get<{ reaction: string }>(
     `SELECT reaction FROM keeps WHERE card_id = ? AND reaction IS NOT NULL

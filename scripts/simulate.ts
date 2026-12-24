@@ -12,7 +12,7 @@ import type { Context } from '../src/server/context.ts';
 import { createCrowd, gaussian, seeded } from '../src/server/crowd.ts';
 import { openDatabase } from '../src/server/db-node.ts';
 import { crowned } from '../src/server/daily.ts';
-import { addCards } from '../src/server/stock.ts';
+import { addCards } from '../src/server/cards.ts';
 
 const { values } = parseArgs({
   options: {
@@ -56,12 +56,12 @@ const restock = () => {
 stock('wild', 300, true);
 restock();
 
-const crowd = await createCrowd(ctx, players, { appeal: (id) => appeal.get(id)!, noise, careless });
+const crowd = createCrowd(ctx, players, { appeal: (id) => appeal.get(id)!, noise, careless });
 const started = performance.now();
 let climbingPacks = 0;
 let total = 0;
 for (let d = 0; d < days; d++) {
-  crowd.playDaily(0.6);
+  crowd.playToday(0.6);
   for (let i = 0; i < players * packsEach; i++) {
     crowd.playOne();
     clock += Math.floor((14 * 3_600_000) / (players * packsEach));
@@ -75,7 +75,7 @@ for (const row of played) {
   total += row.packs;
   if (row.tier > 0) climbingPacks += row.packs;
 }
-crowd.playDaily(0);
+crowd.playToday(0);
 
 const looked = ctx.db.all<{ id: number; tier: number }>(`SELECT id, tier FROM cards WHERE (tier > 0 OR state = 'out') AND badge IS NULL`);
 const ranked = looked.map((card) => appeal.get(card.id)!).sort((a, b) => a - b);
@@ -99,6 +99,6 @@ const controls = ctx.db.get<{ met: number; kept: number }>(
   `SELECT COUNT(*) AS met, SUM(kept_id = control_id) AS kept FROM packs WHERE control_id IS NOT NULL AND played_at IS NOT NULL`,
 )!;
 console.log(`Featured Pictures were kept in ${Math.round((100 * controls.kept) / controls.met)}% of the ${controls.met} packs that hid one (chance is 20%)`);
-console.log(`${crowned(ctx, 1_000).length} Daily Five winners in ${days} days`);
+console.log(`${crowned(ctx, 1_000).length} favorites of the day in ${days} days`);
 const waiting = ctx.db.get<{ waiting: number }>(`SELECT COUNT(*) AS waiting FROM cards WHERE state = 'pool' AND tier > 0`)!.waiting;
 console.log(`${waiting} climbing cards still waiting for judges`);

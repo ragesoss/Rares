@@ -11,7 +11,8 @@ import { CommonsBusy } from '../src/server/commons.ts';
 import type { Context } from '../src/server/context.ts';
 import { openDatabase } from '../src/server/db-node.ts';
 import { ROOT, USER_AGENT, checkUserAgent } from '../src/server/site.ts';
-import { DEFAULT_LEVELS, addCards, nextSearch, runSearch } from '../src/server/stock.ts';
+import { addCards } from '../src/server/cards.ts';
+import { DEFAULT_LEVELS, nextSearch, runSearch } from '../src/server/stock.ts';
 
 const { values } = parseArgs({ options: { level: { type: 'string', default: '400' }, out: { type: 'string' } } });
 checkUserAgent();

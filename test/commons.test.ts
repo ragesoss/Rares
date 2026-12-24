@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CommonsBusy, type CommonsPage, type NewCard, authorName, cardName, fetchBatch, isGone, isText, plain, readableDate, toNewCard, yearOf,
+  CommonsBusy, type CommonsPage, type NewCard, authorName, cardName, fetchBatch, fetchFile, fileTitle, isGone, isText, plain, readableDate, toNewCard, yearOf,
 } from '../src/server/commons.ts';
-import { DEFAULT_LEVELS, FEATURED, addCards, createRests, nextSearch, runSearch, veinSearch } from '../src/server/stock.ts';
+import { addCards } from '../src/server/cards.ts';
+import { DEFAULT_LEVELS, FEATURED, createRests, nextSearch, runSearch, veinSearch } from '../src/server/stock.ts';
 import { THEMES } from '../src/shared/themes.ts';
 import { VEINS } from '../src/server/veins.ts';
 import { card, createWorld, stockWorld } from './helpers.ts';
@@ -146,6 +147,54 @@ describe('keeping sensitive subjects out', () => {
     expect(inCategory('Children playing', modern)).toBe('person');
     expect(inCategory('Things', { ...modern, Restrictions: 'personality' })).toBe('person');
     expect(inCategory('Portrait photographs of women')).toBeTypeOf('object');
+  });
+});
+
+describe('a file somebody picked by hand', () => {
+  it.each([
+    ['https://commons.wikimedia.org/wiki/File:Great_Wave_off_Kanagawa2.jpg', 'File:Great Wave off Kanagawa2.jpg'],
+    ['https://commons.wikimedia.org/wiki/File:Caf%C3%A9.jpg?uselang=de', 'File:Café.jpg'],
+    ['https://commons.m.wikimedia.org/wiki/File:Fox.jpg', 'File:Fox.jpg'],
+    ['https://de.wikipedia.org/wiki/Datei:Fuchs.jpg', 'File:Fuchs.jpg'],
+    ['https://en.wikipedia.org/wiki/Fox#/media/File:Red_Fox.jpg', 'File:Red Fox.jpg'],
+    ['https://upload.wikimedia.org/wikipedia/commons/a/ab/Red_Fox.jpg', 'File:Red Fox.jpg'],
+    ['https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Red_Fox.jpg/960px-Red_Fox.jpg', 'File:Red Fox.jpg'],
+    ['  File:red fox.jpg ', 'File:Red fox.jpg'],
+    ['Red fox.jpg', 'File:Red fox.jpg'],
+    ['https://commons.wikimedia.org/wiki/Category:Foxes', null],
+    ['https://example.org/wiki/File:Fox.jpg', null],
+    ['https://notwikipedia.org.evil.test/File:Fox.jpg', null],
+    ['https://commons.wikimedia.org/wiki/File:%E0%A4%A.jpg', 'File:%E0%A4%A.jpg'],
+    ['one|two', null],
+    ['', null],
+  ])('is found whatever was copied: %s', (text, title) => {
+    expect(fileTitle(text)).toBe(title);
+  });
+
+  const answer = (body: unknown) => {
+    const asked: URL[] = [];
+    const get = (async (url: string) => (asked.push(new URL(url)), Response.json(body))) as unknown as typeof fetch;
+    return { asked, get };
+  };
+  it('is asked for by name, wherever it has moved to', async () => {
+    const { asked, get } = answer({ query: { pages: [page()] } });
+    expect(await fetchFile('File:Victoria Park.jpg', { userAgent: 'test', fetch: get })).toMatchObject({ pageid: 33302009 });
+    expect(Object.fromEntries(asked[0]!.searchParams)).toMatchObject({ titles: 'File:Victoria Park.jpg', redirects: '1', prop: 'imageinfo|globalusage|categories' });
+  });
+  it('is nothing when Commons has no such file', async () => {
+    for (const missing of [{ query: { pages: [{ title: 'File:Nope.jpg', missing: true }] } }, { query: {} }]) {
+      expect(await fetchFile('File:Nope.jpg', { userAgent: 'test', fetch: answer(missing).get })).toBeNull();
+    }
+  });
+  it('may be smaller, and the filters can be overruled, but not by much', () => {
+    const [small, war] = [page(), page({ categories: ['Bombing of Dresden'], title: 'File:Corpses.jpg' })];
+    Object.assign(small.imageinfo![0]!, { width: 900, height: 700 });
+    expect(toNewCard(small, 'wild', '')).toBe('small');
+    expect(toNewCard(small, 'wild', '', { small: true })).toMatchObject({ width: 900 });
+    expect(toNewCard(war, 'wild', '', { small: true })).toBe('sensitive');
+    expect(toNewCard(war, 'wild', '', { vouched: true })).toMatchObject({ id: 33302009 });
+    Object.assign(war.imageinfo![0]!, { mime: 'image/png' });
+    expect(toNewCard(war, 'wild', '', { vouched: true })).toBe('format');
   });
 });
 

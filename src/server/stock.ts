@@ -1,29 +1,9 @@
-/** Keeping the box full: insert cards, notice which themes are running low, fetch more. */
+/** Keeping the box full: notice which themes are running low, and fetch more. */
 import { THEMES, type ThemeId } from '../shared/themes.ts';
+import { addCards } from './cards.ts';
 import { CommonsBusy, type FetchOptions, type NewCard, type Search, fetchBatch, toNewCard } from './commons.ts';
 import { type Context, sample } from './context.ts';
-import { transaction } from './db.ts';
 import { VEINS } from './veins.ts';
-
-export function addCards(ctx: Context, cards: readonly NewCard[]): number {
-  return transaction(ctx.db, () => {
-    let added = 0;
-    for (const card of cards) {
-      added += ctx.db.run(
-        `INSERT OR IGNORE INTO cards
-           (id, title, name, description, author, license, license_url, made, original, thumb, width, height,
-            theme, vein, categories, used, used_on, badge, uploaded_at, launch, state, added_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        card.id, card.title, card.name, card.description, card.author, card.license, card.licenseUrl, card.made,
-        card.original, card.thumb, card.width, card.height, card.theme, card.vein, JSON.stringify(card.categories),
-        card.used, JSON.stringify(card.usedOn), card.badge, card.uploadedAt, card.launch ?? 0,
-        // Featured Pictures are already found. They play as hidden benchmarks instead.
-        card.badge === 'featured' ? 'control' : 'pool', ctx.now(),
-      ).changes;
-    }
-    return added;
-  });
-}
 
 const BASE = 'filemime:image/jpeg fileres:>1400';
 

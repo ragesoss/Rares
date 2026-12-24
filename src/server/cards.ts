@@ -1,8 +1,9 @@
 import type { Badge, BlindCard, Card } from '../shared/types.ts';
 import type { Reaction } from '../shared/rules.ts';
 import type { ThemeId } from '../shared/themes.ts';
+import type { NewCard } from './commons.ts';
 import type { Context } from './context.ts';
-import type { CardRow } from './db.ts';
+import { type CardRow, transaction } from './db.ts';
 
 export type CardWithFinder = CardRow & { finder_name: string | null };
 
@@ -20,6 +21,27 @@ export function loadCards(ctx: Context, ids: readonly number[]): CardWithFinder[
   );
   const byId = new Map(rows.map((row) => [row.id, row]));
   return ids.flatMap((id) => byId.get(id) ?? []);
+}
+
+/** Put new cards in the box. Ones it has already are left alone. */
+export function addCards(ctx: Context, cards: readonly NewCard[]): number {
+  return transaction(ctx.db, () => {
+    let added = 0;
+    for (const card of cards) {
+      added += ctx.db.run(
+        `INSERT OR IGNORE INTO cards
+           (id, title, name, description, author, license, license_url, made, original, thumb, width, height,
+            theme, vein, categories, used, used_on, badge, uploaded_at, launch, state, added_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        card.id, card.title, card.name, card.description, card.author, card.license, card.licenseUrl, card.made,
+        card.original, card.thumb, card.width, card.height, card.theme, card.vein, JSON.stringify(card.categories),
+        card.used, JSON.stringify(card.usedOn), card.badge, card.uploadedAt, card.launch ?? 0,
+        // Featured Pictures are already found. They play as hidden benchmarks instead.
+        card.badge === 'featured' ? 'control' : 'pool', ctx.now(),
+      ).changes;
+    }
+    return added;
+  });
 }
 
 /** The picture and nothing else: this is all a player gets before choosing. */

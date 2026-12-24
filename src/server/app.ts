@@ -2,21 +2,25 @@ import { type Context as Http, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { secureHeaders } from 'hono/secure-headers';
-import { PACK_SIZE, isChoiceList, isReaction } from '../shared/rules.ts';
-import type { Config, Stats, Table } from '../shared/types.ts';
+import { HOST_LIMITS, PACK_SIZE, isChoiceList, isDay, isReaction, tidyLine } from '../shared/rules.ts';
+import type { Config, Hello, Stats, Table } from '../shared/types.ts';
 import { loadCards } from './cards.ts';
+import { type NewCard, type Rejection, fileTitle } from './commons.ts';
 import { type Context, GameError } from './context.ts';
-import { crowned, dailyResult, dailyState, playDaily, rollOver } from './daily.ts';
+import { crowned, rollOver } from './daily.ts';
 import type { CardRow, PlayerRow } from './db.ts';
 import { REPORT_REASONS, type ReportReason, cardStory, exportCsv, gallery, pull, report, resolveReport, reviewQueue, stats } from './gallery.ts';
+import { changeCode, groupPage, introduce, joinGroup, leaveGroup, makeGroup, myGroups, renameGroup } from './groups.ts';
+import { book, bookings, bringIn, hostDesk, saveDesk, shelf, unbook } from './hosts.ts';
 import { createLimiter } from './limits.ts';
+import { numbers } from './numbers.ts';
 import { type WikimediaLogin, beginLogin, finishLogin } from './oauth.ts';
-import { friendPack, playFriendPack } from './friends.ts';
 import { dealTable, playPack, redeal, swapPack } from './packs.ts';
 import { dailyFeed, metaFor, renderShell } from './pages.ts';
 import {
   adoptWikimedia, authenticate, binder, createLink, feed, forget, goByOwnName, leaders, me, profile, readFeed, redeemLink, register, rename, setTopFive, signOut,
 } from './players.ts';
+import { guess, keepOne, pastDays, peek, round, told } from './rounds.ts';
 
 /** Where a browser keeps its session. Cookies on the web; the in-browser preview supplies its own. */
 export interface Sessions {
@@ -33,9 +37,17 @@ export interface AppOptions {
    */
   publicUrl?: string | null;
   adminToken?: string;
+  /** An address to write to, as a link. */
+  contact?: string;
   wikimedia?: WikimediaLogin;
   /** Asks Commons whether a picture still exists. Without it, "won't load" is taken as the player's own trouble. */
   isGone?(card: CardRow): Promise<boolean>;
+  /** Fetches one file from Commons for a host. Null when there is no such file. */
+  lookUp?(title: string, vouched: boolean): Promise<NewCard | Rejection | null>;
+  /** One picture of these five with a number on each, for link previews. */
+  poster?(cards: readonly CardRow[]): Promise<Uint8Array>;
+  /** Called for everybody who is new here. The preview and the demo use it to bring some simulated friends along. */
+  welcome?(player: PlayerRow): void;
   sessions?: Sessions;
   /** The caller's address, for limiting sign-ups. Kept in memory for an hour at most, never stored. */
   clientAddress?(c: Http): string | undefined;
@@ -69,11 +81,12 @@ export function createApp(options: AppOptions): Hono {
     }
     return player;
   };
-  const config = (c: Http): Config => ({ demo: ctx.demo, wikimediaLogin: options.wikimedia !== undefined, shareUrl: options.publicUrl === null ? null : origin(c) });
+  const config = (c: Http): Config => ({ demo: ctx.demo, wikimediaLogin: options.wikimedia !== undefined, shareUrl: options.publicUrl === null ? null : origin(c), contact: options.contact ?? null });
+  const hello = (c: Http, player: PlayerRow): Hello => ({ at: ctx.now(), me: me(ctx, player.id), config: config(c) });
   const table = (c: Http, player: PlayerRow): Table => {
     rollOver(ctx);
     const packs = dealTable(ctx, player);
-    return { at: ctx.now(), me: me(ctx, player.id), packs, config: config(c) };
+    return { ...hello(c, player), packs };
   };
 
   const app = new Hono();
@@ -114,25 +127,101 @@ export function createApp(options: AppOptions): Hono {
     c.header('Cache-Control', 'no-store');
   });
 
-  // ── Playing ───────────────────────────────────────────────────────────────
-
-  app.get('/api/table', async (c) => {
-    let player = await current(c);
+  /** Whoever is asking, and if we've never met, somebody new. */
+  const arrive = async (c: Http): Promise<PlayerRow> => {
+    const player = await current(c);
     if (player) {
       // Browsers throw old cookies away, however often they were used. This starts the year again.
       sessions.write(c, sessions.read(c)!);
-    } else {
-      // Every new player is dealt fifteen cards. A room full of people is welcome; a script gets a trickle.
-      const from = address(c);
-      if (from !== 'unknown' && !(allow(`joining:${from}`, 100, 300_000) && allow(`join:${from}`, 300, 3_600_000))) {
-        throw new GameError(429, 'crowd', 'A lot of new players just arrived from your network. Try again in a while.');
-      }
-      const session = await register(ctx);
-      sessions.write(c, session.token);
-      player = session.player;
+      return player;
     }
-    return c.json(table(c, player));
+    // A room full of people is welcome; a script gets a trickle.
+    const from = address(c);
+    if (from !== 'unknown' && !(allow(`joining:${from}`, 100, 300_000) && allow(`join:${from}`, 300, 3_600_000))) {
+      throw new GameError(429, 'crowd', 'A lot of new players just arrived from your network. Try again in a while.');
+    }
+    const session = await register(ctx);
+    sessions.write(c, session.token);
+    options.welcome?.(session.player);
+    return session.player;
+  };
+
+  app.get('/api/hello', async (c) => c.json(hello(c, await arrive(c))));
+
+  // ── Five pictures: Today's, an older day's, or a pack somebody passed on ──
+
+  app.get('/api/rounds', async (c) => {
+    const before = c.req.query('before');
+    return c.json(pastDays(ctx, await required(c), before && isDay(before) ? before : null));
   });
+  app.get('/api/rounds/:id', async (c) => c.json(round(ctx, await required(c), c.req.param('id'))));
+  app.post('/api/rounds/:id/keep', async (c) => {
+    const player = await required(c);
+    const { card, ms, cards } = await readObject(c);
+    if (typeof card !== 'number') throw new GameError(400, 'card', 'Say which one you keep.');
+    return c.json(keepOne(ctx, player, c.req.param('id'), { card, ms: readTime(ms), cards: Array.isArray(cards) ? cards : undefined }));
+  });
+  app.post('/api/rounds/:id/guess', async (c) => {
+    const player = await required(c);
+    const { guesses } = await readObject(c);
+    const isGuess = (entry: unknown): entry is [string, number | null] =>
+      Array.isArray(entry) && typeof entry[0] === 'string' && (entry[1] === null || typeof entry[1] === 'number');
+    if (!Array.isArray(guesses) || guesses.length > 50 || !guesses.every(isGuess)) throw new GameError(400, 'guess', 'That is not how you guess.');
+    return c.json(guess(ctx, player, c.req.param('id'), guesses));
+  });
+  app.post('/api/told', async (c) => {
+    const player = await required(c);
+    const { seen } = await readObject(c);
+    const isPair = (entry: unknown): entry is [string, string] => Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'string';
+    if (!Array.isArray(seen) || seen.length > 100 || !seen.every(isPair)) throw new GameError(400, 'told', 'Told what?');
+    told(ctx, player, seen);
+    return c.json({ ok: true });
+  });
+
+  // ── Friends ───────────────────────────────────────────────────────────────
+
+  app.put('/api/me/nickname', async (c) => {
+    const player = await required(c);
+    const { nickname, colour } = await readObject(c);
+    introduce(ctx, player, nickname, colour);
+    return c.json(me(ctx, player.id));
+  });
+  app.get('/api/groups', async (c) => {
+    rollOver(ctx);
+    return c.json(myGroups(ctx, await required(c)));
+  });
+  app.post('/api/groups', async (c) => {
+    const player = await required(c);
+    const { name } = await readObject(c);
+    if (!allow(`groups:${player.id}`, 20, 86_400_000)) throw new GameError(429, 'slow', 'That’s a lot of groups for one day.');
+    return c.json(groupPage(ctx, player, makeGroup(ctx, player, name)));
+  });
+  app.get('/api/groups/:code', async (c) => c.json(groupPage(ctx, await current(c), c.req.param('code'))));
+  app.post('/api/groups/:code/join', async (c) => {
+    const player = await required(c);
+    joinGroup(ctx, player, c.req.param('code'));
+    return c.json(groupPage(ctx, player, c.req.param('code')));
+  });
+  app.put('/api/groups/:code', async (c) => {
+    const player = await required(c);
+    renameGroup(ctx, player, c.req.param('code'), (await readObject(c)).name);
+    return c.json(groupPage(ctx, player, c.req.param('code')));
+  });
+  app.post('/api/groups/:code/leave', async (c) => {
+    const player = await required(c);
+    const { who } = await readObject(c);
+    leaveGroup(ctx, player, c.req.param('code'), typeof who === 'string' ? who : player.id);
+    return c.json({ ok: true });
+  });
+  app.post('/api/groups/:code/link', async (c) => {
+    const player = await required(c);
+    return c.json(groupPage(ctx, player, changeCode(ctx, player, c.req.param('code'))));
+  });
+
+  // ── Packs ─────────────────────────────────────────────────────────────────
+
+  // Dealing takes fifteen cards out of the box for a while, so it only happens for somebody who came for packs.
+  app.get('/api/table', async (c) => c.json(table(c, await arrive(c))));
 
   app.post('/api/packs/:id/play', async (c) => {
     const player = await required(c);
@@ -152,15 +241,6 @@ export function createApp(options: AppOptions): Hono {
     return c.json(table(c, player));
   });
 
-  app.get('/api/shared/:id', async (c) => c.json(friendPack(ctx, await required(c), c.req.param('id'))));
-  app.post('/api/shared/:id', async (c) => {
-    const player = await required(c);
-    const { choices, reaction, ms } = await readObject(c);
-    if (!isChoiceList(choices) || !isReaction(reaction)) throw new GameError(400, 'play', 'That is not how you play a pack.');
-    const reveal = playFriendPack(ctx, player, c.req.param('id'), { choices, reaction, ms: readTimes(ms) });
-    return c.json({ ...reveal, table: table(c, player) });
-  });
-
   /** A picture that wouldn't load. Whoever it was won't be dealt it again; everyone else only if Commons still has it. */
   const reportBroken = async (player: PlayerRow, id: number): Promise<{ pulled: boolean }> => {
     const card = loadCards(ctx, [id])[0];
@@ -177,24 +257,11 @@ export function createApp(options: AppOptions): Hono {
     if (typeof card !== 'number' || (reason !== 'broken' && !REPORT_REASONS.includes(reason as ReportReason))) {
       throw new GameError(400, 'report', 'Say which card and why.');
     }
+    if (!allow(`reports:${address(c)}`, 100, 3_600_000)) throw new GameError(429, 'reports', 'That’s a lot of reports from one place. Try again in an hour.');
     const result = reason === 'broken' ? await reportBroken(player, card) : report(ctx, player, card, reason as ReportReason);
-    if (typeof pack === 'string') swapPack(ctx, player, pack);
+    if (typeof pack !== 'string') return c.json({ ...result, table: null });
+    swapPack(ctx, player, pack);
     return c.json({ ...result, table: table(c, player) });
-  });
-
-  // ── The Daily Five ────────────────────────────────────────────────────────
-
-  app.get('/api/daily', async (c) => c.json(dailyState(ctx, await required(c))));
-  app.get('/api/dailies', (c) => {
-    rollOver(ctx);
-    return c.json(crowned(ctx, 60));
-  });
-  app.get('/api/daily/:day', async (c) => c.json(dailyResult(ctx, await current(c), c.req.param('day'))));
-  app.post('/api/daily/:day', async (c) => {
-    const player = await required(c);
-    const { choices, reaction, ms, cards } = await readObject(c);
-    if (!isChoiceList(choices) || !isReaction(reaction)) throw new GameError(400, 'play', 'That is not how you play a pack.');
-    return c.json(playDaily(ctx, player, c.req.param('day'), { choices, reaction, ms: readTimes(ms), cards: Array.isArray(cards) ? cards : undefined }));
   });
 
   // ── Players ───────────────────────────────────────────────────────────────
@@ -237,7 +304,7 @@ export function createApp(options: AppOptions): Hono {
     if (!allow(`link:${address(c)}`, 20, 600_000)) throw new GameError(429, 'slow', 'Too many tries. Wait ten minutes.');
     const session = await redeemLink(ctx, String(token), await current(c), sure === true);
     sessions.write(c, session.token);
-    return c.json(table(c, session.player));
+    return c.json(hello(c, session.player));
   });
   app.post('/api/me/signout', async (c) => {
     await signOut(ctx, sessions.read(c));
@@ -250,6 +317,10 @@ export function createApp(options: AppOptions): Hono {
     return c.json({ ok: true });
   });
   app.get('/api/players/:id', (c) => c.json(profile(ctx, c.req.param('id'))));
+  app.get('/api/crowned', (c) => {
+    rollOver(ctx);
+    return c.json(crowned(ctx, 60));
+  });
   app.get('/api/leaders', (c) => c.json(leaders(ctx, c.req.query('span') === 'all' ? 'all' : 'week')));
 
   // ── Looking around ────────────────────────────────────────────────────────
@@ -292,17 +363,65 @@ export function createApp(options: AppOptions): Hono {
     rollOver(ctx);
     return c.body(dailyFeed(ctx, origin(c)), 200, { 'Content-Type': 'application/atom+xml; charset=utf-8', 'Cache-Control': 'max-age=1800' });
   });
+  app.get('/five/:file{[\\w-]+\\.jpg}', async (c) => {
+    if (!allow(`five:${address(c)}`, 60, 60_000)) throw new GameError(429, 'slow', 'Slow down a little.');
+    const cards = peek(ctx, c.req.param('file').slice(0, -4))?.cards ?? [];
+    const picture = cards.length === PACK_SIZE && options.poster ? await options.poster(cards).catch((error: unknown) => void console.error(error)) : undefined;
+    // Something to look at is better than nothing, and whoever asks again later may be luckier.
+    if (!picture) return c.redirect('/og.jpg', 302);
+    return c.body(picture as Uint8Array<ArrayBuffer>, 200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600' });
+  });
   app.get('/healthz', (c) => c.json({ ok: true, cards: ctx.db.get<{ cards: number }>(`SELECT COUNT(*) AS cards FROM cards WHERE state = 'pool'`)!.cards }));
 
-  // ── Reviewing reports ─────────────────────────────────────────────────────
+  // ── The host's desk ───────────────────────────────────────────────────────
+
+  const isAdmin = async (c: Http) => {
+    const given = c.req.header('authorization')?.replace(/^Bearer /, '');
+    return given !== undefined && options.adminToken !== undefined && (await sameSecret(given, options.adminToken));
+  };
+  app.use('/api/host/*', async (c, next) => {
+    if (!allow(`host:${address(c)}`, 120, 60_000)) throw new GameError(429, 'slow', 'Slow down a little. It’s all being saved.');
+    await next();
+  });
+  app.get('/api/host/:token', (c) => c.json(hostDesk(ctx, c.req.param('token'))));
+  app.put('/api/host/:token', async (c) => c.json(saveDesk(ctx, c.req.param('token'), await readObject(c))));
+  app.get('/api/host/:token/shelf/:kind', (c) => {
+    const kind = c.req.param('kind');
+    if (!isReaction(kind)) throw new GameError(400, 'kind', 'There is no shelf for that.');
+    return c.json(shelf(ctx, c.req.param('token'), kind));
+  });
+  app.post('/api/host/:token/pictures', async (c) => {
+    const token = c.req.param('token');
+    if (hostDesk(ctx, token).state !== 'open') throw new GameError(409, 'closed', 'Your day has begun, so nothing can change any more.');
+    const title = fileTitle(String((await readObject(c)).file ?? ''));
+    if (!title) throw new GameError(400, 'file', 'That doesn’t look like a picture on Wikimedia Commons. Open its page there and copy the address.');
+    if (!options.lookUp) throw new GameError(400, 'offline', 'This copy of the game can’t reach Wikimedia Commons.');
+    const card = await options.lookUp(title, await isAdmin(c)).catch(() => {
+      throw new GameError(429, 'commons', 'Commons isn’t answering right now. Try again in a minute.');
+    });
+    if (card === null) throw new GameError(404, 'file', 'Commons has no file by that name.');
+    if (typeof card === 'string') throw new GameError(400, card, UNFIT[card]);
+    return c.json(bringIn(ctx, token, card));
+  });
+
+  // ── The operator's desk ───────────────────────────────────────────────────
 
   app.use('/api/admin/*', async (c, next) => {
-    const given = c.req.header('authorization')?.replace(/^Bearer /, '') ?? '';
     if (!allow(`admin:${address(c)}`, 60, 60_000)) throw new GameError(429, 'slow', 'Too many tries. Wait a minute.');
-    if (!options.adminToken || !(await sameSecret(given, options.adminToken))) {
-      throw new GameError(403, 'admin', 'That token doesn’t open this door.');
-    }
+    if (!(await isAdmin(c))) throw new GameError(403, 'admin', 'That token doesn’t open this door.');
     await next();
+  });
+  app.get('/api/admin/numbers', (c) => c.json(numbers(ctx)));
+  app.get('/api/admin/hosts', (c) => c.json(bookings(ctx)));
+  app.post('/api/admin/hosts', async (c) => {
+    const { day, name } = await readObject(c);
+    if (typeof day !== 'string' || !isDay(day)) throw new GameError(400, 'day', 'Which day?');
+    book(ctx, day, tidyLine(name, HOST_LIMITS.name) ?? '');
+    return c.json(bookings(ctx));
+  });
+  app.delete('/api/admin/hosts/:day', (c) => {
+    unbook(ctx, c.req.param('day'));
+    return c.json(bookings(ctx));
   });
   app.get('/api/admin/reports', (c) => c.json(reviewQueue(ctx)));
   app.post('/api/admin/cards/:id', async (c) => {
@@ -359,14 +478,22 @@ async function readObject(c: Http): Promise<Record<string, unknown>> {
   return body as Record<string, unknown>;
 }
 
-/** Thinking time per duel, as reported by the browser. Useful data, but never trusted. */
-function readTimes(value: unknown): number[] {
-  const list = Array.isArray(value) ? value : [];
-  return Array.from({ length: PACK_SIZE - 1 }, (_, index) => {
-    const ms = Number(list[index]);
-    return Number.isFinite(ms) ? Math.max(0, Math.min(600_000, Math.round(ms))) : 0;
-  });
-}
+/** Thinking time, as reported by the browser. Useful data, but never trusted. */
+const readTime = (value: unknown): number => (Number.isFinite(Number(value)) ? Math.max(0, Math.min(600_000, Math.round(Number(value)))) : 0);
+const readTimes = (value: unknown): number[] =>
+  Array.from({ length: PACK_SIZE - 1 }, (_, index) => readTime(Array.isArray(value) ? value[index] : 0));
+
+/** Why a host can't have the picture they wanted. */
+const OVERRULE = 'Our filter goes by the words around a picture and is often too careful. If you think it’s wrong, ask whoever invited you to add it.';
+const UNFIT: Record<Rejection, string> = {
+  incomplete: 'Commons doesn’t say enough about that file. Try a different one.',
+  format: 'Only JPEG pictures work here. Commons often has a JPEG of the same thing.',
+  small: 'That one is too small to look good on a big screen.',
+  shape: 'That one is so long and thin that nobody would see much of it.',
+  text: `That looks like a page of text. ${OVERRULE}`,
+  sensitive: `That looks like something not everybody wants to be shown over breakfast. ${OVERRULE}`,
+  person: `That looks like a picture of a private person, and we don’t ask people to rate those. ${OVERRULE}`,
+};
 
 async function sameSecret(given: string, expected: string): Promise<boolean> {
   const digest = async (text: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));

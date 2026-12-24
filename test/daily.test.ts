@@ -1,81 +1,82 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { crowned, dailyResult, dailyState, playDaily, rollOver } from '../src/server/daily.ts';
-import { gallery, report, resolveReport } from '../src/server/gallery.ts';
-import { feed, forget, leaders, me, profile, setTopFive } from '../src/server/players.ts';
-import { addCards } from '../src/server/stock.ts';
+import { addCards } from '../src/server/cards.ts';
+import { crowned, notesOf, numberOf, rollOver } from '../src/server/daily.ts';
 import type { PlayerRow } from '../src/server/db.ts';
-import { DAILY_WIN_POINTS, dayOf } from '../src/shared/rules.ts';
-import { type World, card, choicesFor, createWorld, join, makeCard, reload, stockWorld } from './helpers.ts';
+import { gallery, report, resolveReport } from '../src/server/gallery.ts';
+import { loadHouse } from '../src/server/hosts.ts';
+import { feed, forget, leaders, me, profile, setTopFive } from '../src/server/players.ts';
+import { guess } from '../src/server/rounds.ts';
+import { DAILY_WIN_POINTS, REACTIONS, dayOf } from '../src/shared/rules.ts';
+import { DAY, type World, card, createWorld, houseDay, join, keepCard, look, makeCard, reload, stockWorld } from './helpers.ts';
 
-const DAY = 86_400_000;
 let world: World;
+const KINDS = REACTIONS.map((kind) => kind.id);
 beforeEach(() => {
   world = createWorld();
   stockWorld(world);
-  world.db.run(`UPDATE cards SET state = 'final', tier = 4, tier_at = id WHERE id <= 5`);
+  // Five Legendaries, one of each kind.
+  KINDS.forEach((kind, index) => world.db.run(`UPDATE cards SET state = 'final', tier = 4, tier_at = id, suit = ? WHERE id = ?`, kind, index + 1));
 });
 
 const today = () => dayOf(world.now());
-const vote = (player: PlayerRow, winner: number) => {
-  const cards = JSON.parse(rollOver(world)!.cards) as number[];
-  return playDaily(world, reload(world, player), today(), { choices: choicesFor(cards, winner), ms: [1, 1, 1, 1], reaction: 'moving' });
-};
+const cardsToday = () => JSON.parse(rollOver(world)!.cards) as number[];
+/** What a player gets to see once they've kept one and had their guess. */
+const results = (player: PlayerRow, day = 'today') => guess(world, reload(world, player), day, []).answers!;
 
-it('puts waiting Legendaries in front of everyone, the same five for all', async () => {
+it('puts waiting Legendaries in front of everyone, one of each kind and the same five for all', async () => {
   const [a, b] = [await join(world), await join(world)];
-  const first = dailyState(world, a).pack!;
-  expect(first.cards.map((entry) => entry.id).sort()).toEqual([1, 2, 3, 4, 5]);
-  expect(dailyState(world, b).pack!.cards).toEqual(first.cards);
-  expect(first.cards[0]).not.toHaveProperty('title');
+  expect(cardsToday().toSorted()).toEqual([1, 2, 3, 4, 5]);
+  expect(look(world, a).cards).toEqual(look(world, b).cards);
+  const notes = notesOf(rollOver(world)!);
+  expect(KINDS.map((_, index) => notes[index + 1]!.kind)).toEqual(KINDS);
 });
 
-it('hides the running score until you have played', async () => {
-  const [a, b] = [await join(world), await join(world)];
-  vote(a, 2);
-  expect(() => dailyResult(world, b, today())).toThrow(/Play today/);
-  expect(dailyState(world, b)).toMatchObject({ result: null });
-  expect(dailyState(world, a)).toMatchObject({ pack: null, result: { plays: 1, mine: { kept: 2 } } });
+it('looks for the best of each kind when there are no Legendaries', () => {
+  world.db.run(`UPDATE cards SET state = 'out' WHERE id <= 5`);
+  world.db.run(`UPDATE cards SET tier = 2, suit = 'funny' WHERE id BETWEEN 11 AND 15`);
+  world.db.run(`UPDATE cards SET tier = 1, suit = 'moving' WHERE id = 20`);
+  const cards = cardsToday();
+  // One funny one is enough, however many there are. A kind nobody has found anything for leaves room for another.
+  expect(cards).toContain(20);
+  expect(cards.filter((id) => id >= 11 && id <= 15).length).toBeGreaterThanOrEqual(1);
+  expect(new Set(cards).size).toBe(5);
 });
 
-it('can only be played once a day', async () => {
-  const player = await join(world);
-  vote(player, 2);
-  expect(() => vote(player, 3)).toThrow(/already played/);
+it('never shows two pictures by the same person', () => {
+  world.db.run(`UPDATE cards SET author = 'Somebody' WHERE id IN (1, 2)`);
+  const authors = cardsToday().map((id) => card(world, id).author);
+  expect(new Set(authors).size).toBe(5);
 });
 
-it('gives a lost answer again, even when the day has ended in the meantime', async () => {
-  const player = await join(world);
-  const day = today();
-  const cards = JSON.parse(rollOver(world)!.cards) as number[];
-  const play = { choices: choicesFor(cards, 2), ms: [1, 1, 1, 1], reaction: 'moving' as const, cards };
-  const answer = playDaily(world, player, day, play);
-  expect(playDaily(world, reload(world, player), day, play)).toEqual(answer);
-  expect(me(world, player.id)).toMatchObject({ kept: 1, streak: 1 });
-  world.advance(DAY);
-  expect(playDaily(world, reload(world, player), day, play)).toMatchObject({ day, closed: true, plays: 1, mine: { kept: 2 } });
-  expect(() => playDaily(world, reload(world, player), day, { ...play, choices: choicesFor(cards, 3) })).toThrow(/has closed/);
-});
-
-it('says how many others agreed with each choice', async () => {
-  const players = [await join(world), await join(world), await join(world)];
-  vote(players[0]!, 1);
-  expect(dailyResult(world, players[0]!, today()).mine!.duels.map((duel) => duel.agree)).toEqual([null, null, null, null]);
-  vote(players[1]!, 1);
-  vote(players[2]!, 5);
-  const { mine } = dailyResult(world, players[0]!, today());
-  const cards = JSON.parse(rollOver(world)!.cards) as number[];
-  const last = mine!.duels.find((duel) => duel.loser === cards.at(-1) || duel.winner === cards.at(-1))!;
-  expect(last.agree).not.toBeNull();
-  expect(mine!.duels.every((duel) => duel.agree === null || (duel.agree >= 0 && duel.agree <= 1))).toBe(true);
+it('numbers the days people could play, not the ones nobody was there for', () => {
+  rollOver(world);
+  expect(numberOf(world, today())).toBe(1);
+  world.advance(9 * DAY);
+  rollOver(world);
+  expect(numberOf(world, today())).toBe(2);
 });
 
 describe('a picture pulled during the day', () => {
-  const cardsToday = () => JSON.parse(rollOver(world)!.cards) as number[];
-  const pull = async (id: number) => report(world, await join(world), id, 'sensitive');
+  const pull = async (id: number) => {
+    for (let i = 0; i < 3; i++) report(world, await join(world), id, 'sensitive');
+  };
+
+  it('takes several people, so nobody spoils the day for the rest', async () => {
+    rollOver(world);
+    const complain = async () => report(world, await join(world), 1, 'sensitive').pulled;
+    expect([await complain(), await complain(), await complain()]).toEqual([false, false, true]);
+  });
+
+  it('takes more of them once many have played', async () => {
+    for (let i = 0; i < 401; i++) keepCard(world, await join(world), 3);
+    const complain = async () => report(world, await join(world), 1, 'sensitive').pulled;
+    for (let i = 0; i < 4; i++) expect(await complain()).toBe(false);
+    expect(await complain()).toBe(true);
+  });
 
   it('is replaced, and the other votes stand', async () => {
     const [early, late] = [await join(world), await join(world)];
-    vote(early, 3);
+    keepCard(world, early, 3);
     const before = cardsToday();
     await pull(1);
     const after = cardsToday();
@@ -83,19 +84,20 @@ describe('a picture pulled during the day', () => {
     expect(after).not.toContain(1);
     expect(before.map((id, index) => (id === 1 ? after[index] : id))).toEqual(after);
     expect(new Set(after).size).toBe(5);
-    vote(late, 3);
-    expect(dailyResult(world, late, today())).toMatchObject({ plays: 2, mine: { kept: 3 } });
-    expect(dailyResult(world, late, today()).cards.map((entry) => entry.card.id)).not.toContain(1);
+    keepCard(world, late, 3);
+    expect(results(late)).toMatchObject({ plays: 2 });
+    expect(results(late).cards.map((entry) => entry.card.id)).not.toContain(1);
   });
 
   it('never wins, and gives its substitute back when nobody does', async () => {
     const voters = [await join(world), await join(world), await join(world)];
-    voters.forEach((voter) => vote(voter, 1));
+    voters.forEach((voter) => void keepCard(world, voter, 1));
     await pull(1);
     const substitute = cardsToday().find((id) => id > 5)!;
     expect(card(world, substitute).state).toBe('daily');
     // All three picks were for a card that is out of the running, so nobody has voted for anything yet.
-    expect(dailyResult(world, voters[0]!, today())).toMatchObject({ plays: 0, mine: { kept: 1 } });
+    expect(results(voters[0]!)).toMatchObject({ plays: 0 });
+    expect(look(world, voters[0]!).mine).toBe(1);
     world.advance(DAY);
     rollOver(world);
     expect(card(world, 1).state).toBe('pulled');
@@ -112,22 +114,13 @@ describe('a picture pulled during the day', () => {
     expect(cardsToday()).not.toContain(1);
   });
 
-  it('sends anyone halfway through it back to the new five', async () => {
-    const player = await join(world);
-    const cards = dailyState(world, player).pack!.cards.map((entry) => entry.id);
-    await pull(2);
-    const play = { choices: choicesFor(cards, 2), ms: [1, 1, 1, 1], reaction: 'moving' as const, cards };
-    expect(() => playDaily(world, reload(world, player), today(), play)).toThrow(/has changed/);
-    const fresh = dailyState(world, player).pack!.cards.map((entry) => entry.id);
-    expect(playDaily(world, reload(world, player), today(), { ...play, choices: choicesFor(fresh, 4), cards: fresh }).mine!.kept).toBe(4);
-  });
-
-  it('closes the pack for the day when there is nothing to put in', async () => {
+  it('leaves four when there is nothing to put in', async () => {
     const player = await join(world);
     rollOver(world);
     world.db.run(`UPDATE cards SET state = 'out' WHERE state = 'pool'`);
     await pull(2);
-    expect(dailyState(world, player)).toMatchObject({ pack: null, result: null });
+    expect(look(world, player).cards).toHaveLength(4);
+    expect(keepCard(world, player, 3).mine).toBe(3);
   });
 });
 
@@ -155,8 +148,8 @@ describe('closing', () => {
     world.db.run('UPDATE cards SET finder_id = ? WHERE id = 3', finder.id);
     world.db.run(`INSERT INTO keeps (player_id, card_id, reaction, basis, at) VALUES (?, 3, 'funny', 1, 0)`, finder.id);
     const voters = [await join(world), await join(world), await join(world), await join(world)];
-    voters.slice(0, 3).forEach((voter) => vote(voter, 3));
-    vote(voters[3]!, 1);
+    voters.slice(0, 3).forEach((voter) => void keepCard(world, voter, 3));
+    keepCard(world, voters[3]!, 1);
     world.advance(DAY);
     rollOver(world);
 
@@ -170,7 +163,7 @@ describe('closing', () => {
 
   it('pays nothing to somebody who has asked to be forgotten', async () => {
     const voters = [await join(world), await join(world), await join(world)];
-    voters.forEach((voter) => vote(voter, 3));
+    voters.forEach((voter) => void keepCard(world, voter, 3));
     forget(world, voters[0]!);
     world.advance(DAY);
     rollOver(world);
@@ -180,27 +173,36 @@ describe('closing', () => {
     expect(world.db.all('SELECT 1 FROM events WHERE player_id = ?', voters[0]!.id)).toEqual([]);
   });
 
-  it('ignores people voting for their own find', async () => {
+  it('ignores people voting for their own find, and picks nobody took time over', async () => {
     const finder = await join(world);
     world.db.run('UPDATE cards SET finder_id = ? WHERE id = 3', finder.id);
-    const voters = [await join(world), await join(world), await join(world)];
-    vote(finder, 3);
-    vote(voters[0]!, 3);
-    vote(voters[1]!, 2);
-    vote(voters[2]!, 2);
-    expect(dailyResult(world, voters[0]!, today()).plays).toBe(3);
+    const voters = [await join(world), await join(world), await join(world), await join(world)];
+    keepCard(world, finder, 3);
+    keepCard(world, voters[0]!, 3);
+    keepCard(world, voters[1]!, 2);
+    keepCard(world, voters[2]!, 2);
+    keepCard(world, voters[3]!, 3, 'today', 200);
+    expect(results(voters[0]!).plays).toBe(3);
     world.advance(DAY);
     rollOver(world);
     expect(crowned(world, 1)[0]).toMatchObject({ card: { id: 2 }, plays: 3 });
   });
 
+  it('gives a tie to the one the host kept', async () => {
+    world = createWorld();
+    loadHouse(world, [houseDay(1, 104)]);
+    for (const id of [101, 101, 104, 104]) keepCard(world, await join(world), id);
+    world.advance(DAY);
+    rollOver(world);
+    expect(crowned(world, 1)[0]).toMatchObject({ card: { id: 104 }, share: 0.5 });
+  });
+
   it('crowns nobody when hardly anyone played, and gives the five another go', async () => {
-    vote(await join(world), 3);
+    keepCard(world, await join(world), 3);
     world.advance(DAY);
     rollOver(world);
     expect(crowned(world, 5)).toEqual([]);
-    const cards = JSON.parse(rollOver(world)!.cards) as number[];
-    expect(cards.sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(cardsToday().toSorted()).toEqual([1, 2, 3, 4, 5]);
     expect(card(world, 3).tier).toBe(4);
   });
 
@@ -210,39 +212,42 @@ describe('closing', () => {
     expect(rollOver(world)!.day).toBe(today());
     expect(world.db.all('SELECT 1 FROM dailies WHERE closed = 0')).toHaveLength(1);
   });
+
+  it('waits for eight in the morning', () => {
+    world.clock = Date.parse('2026-06-02T07:59:00Z');
+    expect(rollOver(world)!.day).toBe('2026-06-01');
+    world.advance(60_000);
+    expect(rollOver(world)!.day).toBe('2026-06-02');
+  });
 });
 
-it('opens with the hand-picked sets while there are no Legendaries yet', async () => {
-  const young = createWorld();
-  stockWorld(young);
-  addCards(young, [8001, 8002, 8003, 8004, 8005].map((id) => makeCard(id, { launch: 1, theme: 'sky' })));
-  addCards(young, [8011, 8012, 8013, 8014, 8015].map((id) => makeCard(id, { launch: 2, theme: 'sky' })));
-  const ids = (row: { cards: string } | null) => (JSON.parse(row!.cards) as number[]).sort();
-  expect(ids(rollOver(young))).toEqual([8001, 8002, 8003, 8004, 8005]);
-  const voters = [await join(young), await join(young), await join(young)];
-  for (const voter of voters) {
-    const cards = JSON.parse(rollOver(young)!.cards) as number[];
-    playDaily(young, voter, dayOf(young.now()), { choices: choicesFor(cards, 8002), ms: [1, 1, 1, 1], reaction: 'funny' });
-  }
-  // One of tomorrow's five turns out to be unsuitable. The set after it lends a card.
-  addCards(young, [8021, 8022, 8023, 8024, 8025].map((id) => makeCard(id, { launch: 3, theme: 'paper' })));
-  report(young, voters[0]!, 8015, 'scan');
-  young.advance(DAY);
-  expect(ids(rollOver(young)).slice(0, 4)).toEqual([8011, 8012, 8013, 8014]);
-  expect(ids(rollOver(young))[4]).toBeGreaterThan(8020);
-  expect(card(young, 8002).tier).toBe(5);
+it('has nothing to show when the box is empty', async () => {
+  const empty = createWorld();
+  addCards(empty, [makeCard(1, { theme: 'sky' })]);
+  expect(rollOver(empty)).toBeNull();
+  const player = await join(empty);
+  expect(() => look(empty, player)).toThrow(/no five today/);
 });
 
 describe('streaks', () => {
   it('grow daily, survive until tomorrow ends, then reset', async () => {
     const player = await join(world);
-    vote(player, 1);
+    keepCard(world, player, 1);
     world.advance(DAY);
-    expect(me(world, player.id)).toMatchObject({ streak: 1, dailyPlayed: false });
-    const cards = JSON.parse(rollOver(world)!.cards) as number[];
-    vote(player, cards[0]!);
-    expect(me(world, player.id)).toMatchObject({ streak: 2, dailyPlayed: true });
+    expect(me(world, player.id)).toMatchObject({ streak: 1, playedToday: false });
+    keepCard(world, player, cardsToday()[0]!);
+    expect(me(world, player.id)).toMatchObject({ streak: 2, playedToday: true });
     world.advance(2 * DAY);
     expect(me(world, player.id).streak).toBe(0);
+  });
+
+  it('aren’t made up for by playing yesterday’s', async () => {
+    const player = await join(world);
+    const missed = today();
+    rollOver(world);
+    world.advance(DAY);
+    keepCard(world, player, cardsToday()[0]!);
+    keepCard(world, player, look(world, player, missed).cards[1]!.id, missed);
+    expect(me(world, player.id)).toMatchObject({ streak: 1, kept: 2 });
   });
 });
