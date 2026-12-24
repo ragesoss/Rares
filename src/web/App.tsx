@@ -179,10 +179,10 @@ export function App({ notice }: { notice?: ReactNode }) {
         />
       )}
       {offer && (
-        <Dialog title="Open this binder here?" onClose={() => setOffer(null)}>
+        <Dialog title="Is this you?" onClose={() => setOffer(null)}>
           <p>{offer.question} Only say yes if you made the link yourself.</p>
           <div className="buttons">
-            <button type="button" className="button" onClick={() => { setOffer(null); void open(offer.token, true).catch(complain); }}>Yes, open it</button>
+            <button type="button" className="button" onClick={() => { setOffer(null); void open(offer.token, true).catch(complain); }}>Yes, that’s me</button>
             <button type="button" className="quiet" onClick={() => setOffer(null)}>No, keep what’s here</button>
           </div>
         </Dialog>
@@ -192,15 +192,16 @@ export function App({ notice }: { notice?: ReactNode }) {
   );
 }
 
-/** A link that would change whose binder this browser has. That takes a yes. */
+/** A link that would change who this browser is. That takes a yes. */
 interface Offer {
   token: string;
   question: string;
 }
 
 async function open(token: string, sure = false): Promise<void> {
-  setHello(await api.redeem(token, sure));
-  toast('This device now shares your binder.');
+  const hello = await api.redeem(token, sure);
+  setHello(hello);
+  toast(`You’re ${hello.me.nickname ?? hello.me.name} here, too.`);
 }
 
 const LINK = /^#link=(\w+)$/;
@@ -210,7 +211,7 @@ addEventListener('hashchange', () => LINK.test(location.hash) && location.reload
 /** Once per page: two first visits at the same moment would be two players. */
 let arrival: Promise<Offer | null> | undefined;
 
-/** First load: pick up a binder sent from another device, or explain a sign-in that didn't work. */
+/** First load: become somebody who plays elsewhere, or explain a sign-in that didn't work. */
 async function arrive(): Promise<Offer | null> {
   const token = LINK.exec(location.hash)?.[1];
   const failed = location.hash === '#signin-failed';
@@ -266,7 +267,7 @@ function Screen({ path, me, config, packs, problem, onOpen }: {
     case 'days':
       return <Days />;
     case 'friends':
-      return <Friends me={me} />;
+      return <Friends me={me} config={config} />;
     case 'g':
       return <GroupPage key={id} code={id} me={me} config={config} />;
     case 'packs':

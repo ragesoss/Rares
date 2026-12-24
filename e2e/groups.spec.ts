@@ -66,7 +66,7 @@ test('a group plays a day', async ({ page: ann, browser }) => {
   await expect(ben.getByRole('heading', { name: 'You read them both' })).toBeVisible();
 
   await ann.getByRole('link', { name: 'Friends', exact: true }).locator('visible=true').click();
-  await expect(ann.getByText('Everybody else has kept one today.')).toBeVisible();
+  await expect(ann.getByText('Everybody else has kept one.')).toBeVisible();
   await ann.getByRole('link', { name: /Thursday crew/ }).click();
   await expect(ann.getByRole('heading', { name: 'Who reads the others best' })).toBeVisible();
   await expect(ann.locator('.readers li')).toHaveCount(2);
@@ -88,6 +88,51 @@ test('somebody who comes later can still be guessed', async ({ page: ann, browse
   await say(ann, 'Which one did Cat keep?', 4);
   await showMe(ann);
   await expect(ann.getByRole('heading', { name: 'You read them both' })).toBeVisible();
+});
+
+test('somebody who turns up in a second browser is still the same person', async ({ page: ann, browser }) => {
+  const link = await startGroup(ann);
+  const ben = await somebody(browser);
+  await join(ben, link, 'Ben');
+  await keep(ben, 3);
+
+  // A chat app opens the link in a browser of its own, which has never seen Ben.
+  const chat = await somebody(browser);
+  await chat.goto(link);
+  await button(chat, 'I’m one of them already').click();
+  await expect(chat.getByRole('dialog', { name: 'This browser doesn’t know you' })).toContainText('go to Friends and choose “Play on another device”');
+
+  await ben.goto('/friends');
+  const made = ben.waitForResponse('**/api/me/link');
+  await button(ben, 'Play on another device').click();
+  const { url } = await (await made).json();
+  await expect(ben.getByRole('dialog', { name: 'Play on another device' })).toContainText(url);
+
+  await chat.goto(url);
+  await expect(chat.getByText('You’re Ben here, too.')).toBeVisible();
+  // Ben has kept one, so what's left are the questions.
+  await expect(chat.getByRole('heading', { name: 'Which one did we keep?' })).toBeVisible();
+  await chat.goto(link);
+  await expect(chat.locator('.members li')).toHaveText([/Ann.*not yet/, /You.*kept one/]);
+});
+
+test('nobody is waited for forever, but they can be asked back', async ({ page: ann, browser }) => {
+  const link = await startGroup(ann);
+  await join(await somebody(browser), link, 'Ben');
+  await ann.goto('/');
+  await keep(ann, 2);
+  // Days would have to go by for this, so the answer is changed on its way instead.
+  await ann.route('**/api/groups/*', async (route) => {
+    const response = await route.fetch();
+    const group = await response.json();
+    await route.fulfill({ response, json: { ...group, people: group.people.map((person: { name: string }) => ({ ...person, away: person.name === 'Ben' })) } });
+  });
+  await ann.goto(link);
+  await expect(ann.locator('.members li')).toHaveText([/You.*kept one/, /Ben.*away/]);
+  await expect(button(ann, /^Nudge/)).toBeHidden();
+  const message = handedOver(ann);
+  await button(ann, 'Ask Ben back').click();
+  expect(await message).toBe(`Rares No. 1: Ben, we miss you.\n${link}`);
 });
 
 test('whoever made a group looks after it', async ({ page: ann, browser }) => {

@@ -3,7 +3,7 @@ import type { PlayerRow } from '../src/server/db.ts';
 import { changeCode, groupNames, groupPage, introduce, joinGroup, leaveGroup, makeGroup, myGroups, renameGroup } from '../src/server/groups.ts';
 import { binder, forget, leaders, me, mergePlayers, profile, tidy } from '../src/server/players.ts';
 import { guess } from '../src/server/rounds.ts';
-import { GROUPS_EACH, GROUP_SIZE } from '../src/shared/rules.ts';
+import { GROUPS_EACH, GROUP_SIZE, addDays, dayOf } from '../src/shared/rules.ts';
 import type { Group } from '../src/shared/types.ts';
 import { DAY, type World, friends, hostedWorld, join, keepCard, look, reload } from './helpers.ts';
 
@@ -123,6 +123,60 @@ describe('looking after a group', () => {
     expect(me(world, bob!.id).groups).toBe(0);
     joinGroup(world, bob!, code);
     expect(page(ann!, code).people).toHaveLength(2);
+  });
+});
+
+describe('people who stay away', () => {
+  const standing = (player: PlayerRow, code: string) => page(player, code).people.map(({ name, chosen, away }) => `${name} ${chosen ? 'kept one' : away ? 'away' : 'not yet'}`);
+  const asked = (player: PlayerRow) => look(world, player).minds.map((mind) => mind.name);
+  const first = () => look(world, ann!).cards[0]!.id;
+  let code: string;
+  let ann: PlayerRow | undefined, bob: PlayerRow | undefined;
+
+  beforeEach(async () => {
+    ({ code, people: [ann, bob] } = await friends(world, 'Ann', 'Bob'));
+    for (const player of [ann!, bob!]) keepCard(world, player, first());
+  });
+
+  it('stop being waited for after three days, and are back as soon as they play', () => {
+    for (let day = 1; day <= 3; day++) {
+      world.advance(DAY);
+      keepCard(world, ann!, first());
+      expect(standing(ann!, code)).toEqual(['Ann kept one', 'Bob not yet']);
+      expect(asked(ann!)).toEqual(['', 'Bob']);
+    }
+    world.advance(DAY);
+    keepCard(world, ann!, first());
+    expect(standing(ann!, code)).toEqual(['Ann kept one', 'Bob away']);
+    expect(asked(ann!)).toEqual(['']);
+
+    keepCard(world, bob!, first());
+    expect(standing(ann!, code)).toEqual(['Ann kept one', 'Bob kept one']);
+    expect(asked(ann!)).toEqual(['', 'Bob']);
+    world.advance(DAY);
+    expect(standing(ann!, code)).toEqual(['Ann not yet', 'Bob not yet']);
+  });
+
+  it('get the same time to start when they have only just joined', async () => {
+    world.advance(5 * DAY);
+    const cat = await join(world);
+    joinGroup(world, cat, code);
+    expect(standing(cat, code)).toEqual(['Ann away', 'Bob away', `${cat.name} not yet`]);
+    world.advance(3 * DAY);
+    expect(standing(cat, code)[2]).toBe(`${cat.name} not yet`);
+    world.advance(DAY);
+    expect(standing(cat, code)[2]).toBe(`${cat.name} away`);
+  });
+
+  it('count as seen when they catch up on an earlier day', () => {
+    for (let day = 1; day <= 4; day++) {
+      world.advance(DAY);
+      look(world, ann!);
+    }
+    expect(standing(ann!, code)[1]).toBe('Bob away');
+    const yesterday = addDays(dayOf(world.now()), -1);
+    keepCard(world, bob!, look(world, bob!, yesterday).cards[0]!.id, yesterday);
+    expect(standing(ann!, code)[1]).toBe('Bob not yet');
   });
 });
 

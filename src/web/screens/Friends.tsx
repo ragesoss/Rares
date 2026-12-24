@@ -3,6 +3,7 @@ import { GROUPS_EACH, GROUP_NAME_LENGTH, GROUP_SIZE, imageUrl } from '../../shar
 import type { Config, Group, GroupInvite, GroupSummary, Me, Reader } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { Icons } from '../art/Marks.tsx';
+import { AnotherDevice, KnownElsewhere } from '../components/AnotherDevice.tsx';
 import { Chips, Link, Problem, Waiting } from '../components/Bits.tsx';
 import { Dialog } from '../components/Dialog.tsx';
 import { Crew, Disc, lettersFor } from '../components/Faces.tsx';
@@ -12,16 +13,16 @@ import { useLoad, useTitle } from '../hooks.ts';
 import { navigate } from '../router.ts';
 import { send } from '../share.ts';
 import { complain, setMe, toast } from '../store.ts';
-import { findings, list } from '../words.ts';
+import { findings, list, missingIn, standing } from '../words.ts';
 
 const NO_LINKS = 'This preview lives in your browser alone, so there’s no link to send. In the real game, this is where you’d get one.';
 
 /** The chats you play in. */
-export function Friends({ me }: { me: Me }) {
+export function Friends({ me, config }: { me: Me; config: Config }) {
   useTitle('Friends');
   const { data, problem, retry } = useLoad(() => api.groups(), [me.id, me.groups]);
-  const [starting, setStarting] = useState(false);
-  const [naming, setNaming] = useState(false);
+  const [open, setOpen] = useState<'group' | 'name' | 'device' | null>(null);
+  const close = () => setOpen(null);
   return (
     <main className="page friends">
       <header>
@@ -33,26 +34,27 @@ export function Friends({ me }: { me: Me }) {
           {data.length > 0 && <ul className="groups">{data.map((group) => <li key={group.code}><GroupCard group={group} me={me} /></li>)}</ul>}
           <div className="buttons">
             {data.length < GROUPS_EACH && (
-              <button type="button" className="button button-big" onClick={() => setStarting(true)}><Icons.Plus size={20} /> Start {data.length > 0 ? 'another' : 'a'} group</button>
+              <button type="button" className="button button-big" onClick={() => setOpen('group')}><Icons.Plus size={20} /> Start {data.length > 0 ? 'another' : 'a'} group</button>
             )}
-            {me.nickname && <button type="button" className="quiet" onClick={() => setNaming(true)}>They call you {me.nickname}. Change that</button>}
+            {me.nickname && <button type="button" className="quiet" onClick={() => setOpen('name')}>They call you {me.nickname}. Change that</button>}
+            {config.shareUrl && <button type="button" className="quiet" onClick={() => setOpen('device')}>Play on another device</button>}
           </div>
           {data.length === 0 && <p>Got a link from somebody? Open it, and you’re in their group.</p>}
         </>
       )}
-      {starting && <StartGroup me={me} onClose={() => setStarting(false)} />}
-      {naming && <Rename me={me} onClose={() => setNaming(false)} />}
+      {open === 'group' && <StartGroup me={me} onClose={close} />}
+      {open === 'name' && <Rename me={me} onClose={close} />}
+      {open === 'device' && <AnotherDevice onClose={close} />}
     </main>
   );
 }
 
 function GroupCard({ group, me }: { group: GroupSummary; me: Me }) {
-  const missing = group.people.filter((person) => !person.chosen && person.id !== me.id);
   return (
     <Link to={`/g/${group.code}`} className="group-card">
       <strong>{group.name}</strong>
       <Crew people={group.people} size={38} faded={(who) => !group.people.find((person) => person.id === who.id)?.chosen} />
-      <span>{group.people.length === 1 ? 'Nobody here but you. Send them the link.' : missing.length === 0 ? 'Everybody else has kept one today.' : `Not yet today: ${list(missing.map((person) => person.name))}.`}</span>
+      <span>{standing(group, me.id)}.{group.people.length === 1 && ' Send them the link.'}</span>
     </Link>
   );
 }
@@ -83,13 +85,14 @@ export function GroupPage({ code, me, config }: { code: string; me: Me; config: 
   if (!data) return <main className="page"><Waiting /></main>;
   return data.member
     ? <Inside group={data} me={me} config={config} onChange={setData} />
-    : <Invitation group={data} me={me} onJoined={setData} />;
+    : <Invitation group={data} me={me} config={config} onJoined={setData} />;
 }
 
 /** Where the link leads, for somebody new. */
-function Invitation({ group, me, onJoined }: { group: GroupInvite; me: Me; onJoined: (group: Group) => void }) {
+function Invitation({ group, me, config, onJoined }: { group: GroupInvite; me: Me; config: Config; onJoined: (group: Group) => void }) {
   const named = useName(me);
   const [busy, setBusy] = useState(false);
+  const [known, setKnown] = useState(false);
   const join = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || named.missing) return;
@@ -123,6 +126,8 @@ function Invitation({ group, me, onJoined }: { group: GroupInvite; me: Me; onJoi
           <p className="fine">No account, no email. Only this group sees that name.</p>
         </form>
       )}
+      {config.shareUrl && <button type="button" className="quiet" onClick={() => setKnown(true)}>I’m one of them already</button>}
+      {known && <KnownElsewhere onClose={() => setKnown(false)} />}
     </main>
   );
 }
@@ -133,7 +138,8 @@ function Inside({ group, me, config, onChange }: { group: Group; me: Me; config:
   const letters = lettersFor(group.people);
   const personal = (id: string) => (id === me.id ? 'You' : group.people.find((person) => person.id === id)?.name ?? '');
   const others = group.people.filter((person) => person.id !== me.id);
-  const missing = others.filter((person) => !person.chosen);
+  const missing = missingIn(group, me.id);
+  const away = others.filter((person) => person.away);
   const known = findings(group, me.id);
   const url = config.shareUrl && `${config.shareUrl}/g/${group.code}`;
   const played = group.people.find((person) => person.id === me.id)?.chosen ?? me.playedToday;
@@ -148,7 +154,7 @@ function Inside({ group, me, config, onChange }: { group: Group; me: Me; config:
   }, [group.code, missing.length]);
 
   const invite = () => send(`${group.name} on Rares: five pictures a day. Everybody keeps one, and guesses who kept what. Are you in?`, url);
-  const nudge = () => send(`Rares${group.number ? ` No. ${count(group.number)}` : ''}: ${list(missing.map((person) => person.name), 6)}, we’re waiting for you.`, url);
+  const call = (people: typeof others, what: string) => () => void send(`Rares${group.number ? ` No. ${count(group.number)}` : ''}: ${list(people.map((person) => person.name), 6)}, ${what}.`, url);
   const scores = group[span].filter((reader) => reader.of > 0);
 
   return (
@@ -160,20 +166,23 @@ function Inside({ group, me, config, onChange }: { group: Group; me: Me; config:
 
       <section className="members">
         <ul>
-          {group.people.map((person) => (
+          {group.people.toSorted((a, b) => Number(a.away) - Number(b.away)).map((person) => (
             <li key={person.id} data-chosen={person.chosen || undefined}>
               <Disc who={person} letters={letters.get(person.id)} size={56} faded={!person.chosen} />
               <strong>{person.id === me.id ? 'You' : person.name}</strong>
-              <span>{person.chosen ? 'kept one' : 'not yet'}</span>
+              <span>{person.chosen ? 'kept one' : person.away && person.id !== me.id ? 'away' : 'not yet'}</span>
             </li>
           ))}
         </ul>
         {others.length === 0 && <p>{config.shareUrl ? 'So far it’s only you. Send the link to a chat, and whoever opens it can join.' : NO_LINKS}</p>}
         <div className="buttons">
           {!played ? <Link to="/" className="button button-big">Play today’s five</Link>
-            : missing.length > 0 && config.shareUrl && <button type="button" className="button button-big" onClick={() => void nudge()}><Icons.Send size={20} /> Nudge {missing.length === 1 ? missing[0]!.name : `the other ${count(missing.length)}`}</button>}
+            : missing.length > 0 && config.shareUrl && <button type="button" className="button button-big" onClick={call(missing, 'we’re waiting for you')}><Icons.Send size={20} /> Nudge {missing.length === 1 ? missing[0]!.name : `the other ${count(missing.length)}`}</button>}
           {config.shareUrl && group.people.length < GROUP_SIZE && (
             <button type="button" className={others.length === 0 && played ? 'button button-big' : 'button'} onClick={() => void invite()}><Icons.Friends size={20} /> {others.length === 0 ? 'Send the link' : 'Invite someone'}</button>
+          )}
+          {played && away.length > 0 && config.shareUrl && (
+            <button type="button" className="quiet" onClick={call(away, 'we miss you')}>Ask {away.length === 1 ? away[0]!.name : `${count(away.length)} people`} back</button>
           )}
         </div>
       </section>

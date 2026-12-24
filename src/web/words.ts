@@ -159,13 +159,26 @@ export function note(round: Round, group: GroupSummary | null, me: string): stri
   const { right, of } = scoreOf(about);
   const only = of === 1 ? known.find((mind) => verdictOn(mind) !== 'unsaid') : undefined;
   const score = only ? alone(only) : `I read ${count(right)} of ${count(of)}${group ? ' of you' : ''}.`;
-  const missing = group?.people.filter((person) => !person.chosen && person.id !== me).map((person) => person.name) ?? [];
+  const missing = group ? missingIn(group, me).map((person) => person.name) : [];
   const lines = [
     of > 0 ? `${title}: ${score} ${squares}` : `${title}: five pictures, and I kept one. Guess which.`,
     ...(group && missing.length > 0 ? [`Still missing: ${list(missing, 6)}`] : []),
     ...(!group && of > 0 ? ['Now guess which one I kept.'] : []),
   ];
   return lines.join('\n');
+}
+
+/** Who a group is still waiting for today. Nobody waits for somebody who hasn't been seen for days. */
+export const missingIn = (group: GroupSummary, me: string) => group.people.filter((person) => !person.chosen && !person.away && person.id !== me);
+
+/** How a group stands today, in one line. */
+export function standing(group: GroupSummary, me: string): string {
+  const others = group.people.filter((person) => person.id !== me);
+  const missing = missingIn(group, me);
+  if (others.length === 0) return 'Nobody here but you';
+  if (missing.length > 0) return `Not yet today: ${list(missing.map((person) => person.name))}`;
+  if (!others.some((person) => person.chosen)) return 'Nobody else has played for days';
+  return others.some((person) => person.away) ? 'Everybody who’s around has kept one' : 'Everybody else has kept one';
 }
 
 // ── What a group learns about itself ────────────────────────────────────────

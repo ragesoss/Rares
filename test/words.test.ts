@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Answers, Group, Host, Mind, Round } from '../src/shared/types.ts';
+import type { Answers, Group, GroupSummary, Host, Mind, Round } from '../src/shared/types.ts';
 import { fromHash, toHash } from '../src/web/router.ts';
-import { explanation, findings, headline, invitation, lastTime, list, note, outcome, question, readers, record, verdictOn } from '../src/web/words.ts';
+import { explanation, findings, headline, invitation, lastTime, list, note, outcome, question, readers, record, standing, verdictOn } from '../src/web/words.ts';
 
 const mind = (over: Partial<Mind>): Mind => ({
   id: 'dana', name: 'Dana', colour: 1, kind: 'friend', chosen: true, guess: null, kept: null, right: 0, of: 0, lately: [], ofYou: null, news: false, ...over,
@@ -100,7 +100,7 @@ describe('telling somebody how they did', () => {
 });
 
 describe('the note for the chat', () => {
-  const person = (id: string, name: string, chosen = true) => ({ id, name, colour: 0, chosen });
+  const person = (id: string, name: string, chosen = true, away = false) => ({ id, name, colour: 0, chosen, away });
   const group = { code: 'abc', name: 'Kitchen', people: [person('me', 'Alex'), person('dana', 'Dana'), person('sam', 'Sam', false), person('priya', 'Priya', false)] };
   const minds = [
     house({ guess: 1, kept: 1 }), mind({ guess: 2, kept: 2 }), mind({ id: 'kai', name: 'Kai', guess: 1, kept: 2 }), sam({ guess: 3, chosen: false }), sam({ id: 'priya', name: 'Priya', guess: 'pass', chosen: false }),
@@ -109,6 +109,11 @@ describe('the note for the chat', () => {
     expect(note(round(minds), group, 'me')).toBe('Rares No. 14: I read Dana right. 🟩\nStill missing: Sam and Priya');
     const all = { ...group, people: [...group.people, person('kai', 'Kai')] };
     expect(note(round(minds), all, 'me')).toBe('Rares No. 14: I read 1 of 2 of you. 🟩🟥\nStill missing: Sam and Priya');
+  });
+  it('doesn’t name people who haven’t been seen for days', () => {
+    const some = { ...group, people: [person('me', 'Alex'), person('dana', 'Dana'), person('sam', 'Sam', false), person('priya', 'Priya', false, true)] };
+    expect(note(round(minds), some, 'me')).toBe('Rares No. 14: I read Dana right. 🟩\nStill missing: Sam');
+    expect(note(round(minds), { ...some, people: some.people.filter((one) => one.id !== 'sam') }, 'me')).toBe('Rares No. 14: I read Dana right. 🟩');
   });
   it('starts things off when nobody else has played', () => {
     const early = { ...group, people: group.people.map((one) => ({ ...one, chosen: one.id === 'me' })) };
@@ -128,8 +133,25 @@ describe('the note for the chat', () => {
   });
 });
 
+describe('how a group stands today', () => {
+  type Mate = GroupSummary['people'][number];
+  const [me, dana, sam] = ['Me', 'Dana', 'Sam'].map((name) => ({ id: name.toLowerCase(), name, colour: 0, chosen: false, away: false })) as [Mate, Mate, Mate];
+  const [kept, gone] = [{ chosen: true }, { away: true }];
+  it.each<[string, Mate[]]>([
+    ['Nobody here but you', [me]],
+    ['Not yet today: Dana and Sam', [me, dana, sam]],
+    ['Not yet today: Sam', [me, { ...dana, ...kept }, sam]],
+    ['Not yet today: Sam', [me, { ...dana, ...gone }, sam]],
+    ['Everybody else has kept one', [me, { ...dana, ...kept }, { ...sam, ...kept }]],
+    ['Everybody who’s around has kept one', [me, { ...dana, ...kept }, { ...sam, ...gone }]],
+    ['Nobody else has played for days', [me, { ...dana, ...gone }, { ...sam, ...gone }]],
+    // Coming back after a week away, you're not waiting for yourself.
+    ['Everybody else has kept one', [{ ...me, ...gone }, { ...dana, ...kept }]],
+  ])('%s', (line, people) => expect(standing({ code: 'abc', name: 'Kitchen', people }, 'me')).toBe(line));
+});
+
 describe('what a group learns about itself', () => {
-  const people = [['me', 'Alex'], ['dana', 'Dana'], ['sam', 'Sam']].map(([id, name]) => ({ id: id!, name: name!, colour: 0, chosen: true }));
+  const people = [['me', 'Alex'], ['dana', 'Dana'], ['sam', 'Sam']].map(([id, name]) => ({ id: id!, name: name!, colour: 0, chosen: true, away: false }));
   const group = (over: Partial<Group>): Group => ({
     member: true, code: 'x', name: 'x', people, maker: false, number: 1, week: [], ever: [], readBy: [], pairs: [], habits: [], days: [], ...over,
   });

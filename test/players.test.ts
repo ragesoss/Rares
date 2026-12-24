@@ -5,9 +5,10 @@ import {
 } from '../src/server/players.ts';
 import { rollOver } from '../src/server/daily.ts';
 import type { PlayerRow } from '../src/server/db.ts';
+import { groupPage } from '../src/server/groups.ts';
 import { dealTable } from '../src/server/packs.ts';
 import { DAILY_WIN_POINTS } from '../src/shared/rules.ts';
-import { DAY, type World, card, createWorld, join, keepCard, look, playFor, reload, stockWorld } from './helpers.ts';
+import { DAY, type World, card, createWorld, friends, join, keepCard, look, playFor, reload, stockWorld } from './helpers.ts';
 
 let world: World;
 beforeEach(() => {
@@ -37,7 +38,7 @@ it('gives everyone a different name, and another on request', async () => {
 });
 
 describe('moving to another device', () => {
-  it('folds the new device’s binder into the old one and leaves both signed in', async () => {
+  it('folds what the new device has into the old one and leaves both signed in', async () => {
     const phone = await register(world);
     const laptop = await register(world);
     playFor(world, phone.player, [1, 2, 3, 4, 5], 1);
@@ -57,15 +58,23 @@ describe('moving to another device', () => {
     expect(world.db.all('SELECT 1 FROM cards WHERE held_by IS NOT NULL')).toEqual([]);
   });
 
-  it('asks before a binder with cards in it changes hands, and asking costs nothing', async () => {
+  it('asks before anything anybody has done changes hands, and asking costs nothing', async () => {
     const [mine, sender] = [await join(world), await join(world)];
     playFor(world, mine, [1, 2, 3, 4, 5], 1);
     const link = await createLink(world, sender);
     const before = me(world, mine.id);
-    await expect(redeemLink(world, link, mine)).rejects.toMatchObject({ code: 'confirm', message: expect.stringMatching(new RegExp(`${sender.name}.+The card`)) as string });
+    await expect(redeemLink(world, link, mine)).rejects.toMatchObject({ code: 'confirm', message: expect.stringContaining(`makes you ${sender.name}`) as string });
     await expect(redeemLink(world, link, mine)).rejects.toMatchObject({ code: 'confirm' });
     expect(me(world, mine.id)).toEqual(before);
     expect((await redeemLink(world, link, mine, true)).player.id).toBe(sender.id);
+  });
+
+  it('asks somebody who has kept nothing but is in a group, or a stranger’s link would let the stranger in', async () => {
+    const { code, people: [ann] } = await friends(world, 'Ann', 'Bob');
+    const stranger = await join(world);
+    const link = await createLink(world, stranger);
+    await expect(redeemLink(world, link, ann!)).rejects.toMatchObject({ code: 'confirm', message: expect.stringContaining('your groups included') as string });
+    expect(groupPage(world, reload(world, stranger), code)).toMatchObject({ member: false });
   });
 
   it('never folds away a binder that belongs to a Wikimedia account', async () => {
@@ -79,7 +88,7 @@ describe('moving to another device', () => {
     expect(binder(world, sender.id)).toEqual([]);
   });
 
-  it('says so when both devices already share the binder', async () => {
+  it('says so when both devices are the same player already', async () => {
     const player = await join(world);
     const link = await createLink(world, player);
     await expect(redeemLink(world, link, player)).rejects.toMatchObject({ code: 'same' });

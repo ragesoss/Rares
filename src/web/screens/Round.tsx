@@ -18,7 +18,7 @@ import { useTitle } from '../hooks.ts';
 import { send } from '../share.ts';
 import { sound } from '../sound.ts';
 import { complain, loadHello, messageOf, toast } from '../store.ts';
-import { explanation, headline, inside, invitation, lastTime, list, note, outcome, question, record, scoreOf, verdictOn } from '../words.ts';
+import { explanation, headline, inside, invitation, lastTime, list, missingIn, note, outcome, question, record, scoreOf, standing, verdictOn } from '../words.ts';
 import { Answers } from './Answers.tsx';
 import { NewsButton } from './News.tsx';
 
@@ -400,7 +400,7 @@ function Pass({ round, me, config, late, onAsk }: {
 
 /** More than one chat to tell. Those with somebody missing need it most. */
 function Chats({ groups, me, onTell, onClose }: { groups: GroupSummary[]; me: Me; onTell: (group: GroupSummary) => void; onClose: () => void }) {
-  const missing = (group: GroupSummary) => group.people.filter((person) => !person.chosen && person.id !== me.id).length;
+  const missing = (group: GroupSummary) => missingIn(group, me.id).length;
   return (
     <Dialog title="Tell which group?" onClose={onClose}>
       <ul className="chats">
@@ -408,7 +408,7 @@ function Chats({ groups, me, onTell, onClose }: { groups: GroupSummary[]; me: Me
           <li key={group.code}>
             <button type="button" onClick={() => onTell(group)}>
               <strong>{group.name}</strong>
-              <span>{group.people.length === 1 ? 'Nobody here but you' : missing(group) === 0 ? 'Everybody has kept one' : `${plural(missing(group), 'person', 'people')} still missing`}</span>
+              <span>{standing(group, me.id)}</span>
               <Crew people={group.people} size={26} faded={(who) => !group.people.find((person) => person.id === who.id)?.chosen} />
             </button>
           </li>

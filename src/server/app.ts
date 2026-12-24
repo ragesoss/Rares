@@ -297,7 +297,7 @@ export function createApp(options: AppOptions): Hono {
   });
   app.post('/api/me/link', async (c) => {
     const token = await createLink(ctx, await required(c));
-    return c.json({ url: `${origin(c)}/binder#link=${token}`, token });
+    return c.json({ url: `${origin(c)}/#link=${token}`, token });
   });
   app.post('/api/link', async (c) => {
     const { token, sure } = await readObject(c);

@@ -230,7 +230,7 @@ export function leaders(ctx: Context, span: 'week' | 'all'): Leader[] {
   });
 }
 
-/** A short-lived, single-use link that moves this binder to another device. */
+/** A short-lived, single-use link that makes another browser this player's, too. */
 export async function createLink(ctx: Context, player: PlayerRow): Promise<string> {
   const token = randomId(24);
   const hash = await sha256(token);
@@ -240,27 +240,27 @@ export async function createLink(ctx: Context, player: PlayerRow): Promise<strin
 }
 
 /**
- * Open a link: whatever this device had is folded into the linked player. That can't be undone, and
+ * Open a link: whatever this browser had is folded into the linked player. That can't be undone, and
  * anybody can send a link, so a player with something to lose is asked first. Asking doesn't use it up.
  */
 export async function redeemLink(ctx: Context, token: string, current: PlayerRow | null, sure = false): Promise<Session> {
   const hash = await sha256(token);
   const link = ctx.db.get<{ player_id: string; name: string; expires_at: number }>(
-    'SELECT l.player_id, l.expires_at, p.name FROM links l JOIN players p ON p.id = l.player_id WHERE l.token = ?', hash,
+    'SELECT l.player_id, l.expires_at, COALESCE(p.nickname, p.name) AS name FROM links l JOIN players p ON p.id = l.player_id WHERE l.token = ?', hash,
   );
   if (!link || link.expires_at < ctx.now()) {
-    throw new GameError(404, 'link', 'That link has expired. Make a new one from the other device.');
+    throw new GameError(404, 'link', 'That link has expired. Make a new one where you usually play.');
   }
   if (current?.id === link.player_id) {
-    throw new GameError(409, 'same', 'This binder is already open here. Use the link on your other device.');
+    throw new GameError(409, 'same', 'That’s you already. Open the link in the other browser.');
   }
   if (current && !sure) {
-    const { kept, wikimedia } = me(ctx, current.id);
-    const what = kept === 1 ? 'The card you’ve kept here goes' : `The ${kept} cards you’ve kept here go`;
+    const { kept, groups, wikimedia } = me(ctx, current.id);
+    const change = `This link makes you ${link.name} in this browser, too.`;
     if (wikimedia) {
-      throw new GameError(409, 'confirm', `This link opens the binder of ${link.name}. Yours stays where it is, and comes back when you sign in with Wikimedia again.`);
+      throw new GameError(409, 'confirm', `${change} What you have here stays where it is, and comes back when you sign in with Wikimedia again.`);
     }
-    if (kept > 0) throw new GameError(409, 'confirm', `This link opens the binder of ${link.name}. ${what} into it, and you can’t take them out again.`);
+    if (kept > 0 || groups > 0) throw new GameError(409, 'confirm', `${change} Everything you’ve done here comes along, your groups included. That can’t be undone.`);
   }
   ctx.db.run('DELETE FROM links WHERE token = ?', hash);
   if (current && !current.wm_id) mergePlayers(ctx, current.id, link.player_id);

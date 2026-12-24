@@ -227,8 +227,8 @@ export interface Reader {
 export interface GroupSummary {
   code: string;
   name: string;
-  /** Who's in it, and whether they have kept one of Today's five. */
-  people: (Face & { chosen: boolean })[];
+  /** Who's in it, whether they have kept one of Today's five, and whether they haven't been seen for days. */
+  people: (Face & { chosen: boolean; away: boolean })[];
 }
 
 /** What a link to a group shows somebody who isn't in it. */

@@ -3,7 +3,7 @@
  * by the name their friends know. What a group learns about itself is worked out from what was kept and
  * guessed, so there are no scores to keep up to date.
  */
-import { COLOURS, GROUPS_EACH, GROUP_NAME_LENGTH, GROUP_SIZE, NICKNAME_LENGTH, type Reaction, addDays, dayOf, tidyLine, weekStart } from '../shared/rules.ts';
+import { COLOURS, GROUPS_EACH, GROUP_NAME_LENGTH, GROUP_SIZE, NICKNAME_LENGTH, type Reaction, addDays, dayOf, dayStart, tidyLine, weekStart } from '../shared/rules.ts';
 import type { Group, GroupInvite, GroupSummary, Reader } from '../shared/types.ts';
 import { loadCards, parseIds, toBlind } from './cards.ts';
 import { type Context, GameError, groupBy, randomId } from './context.ts';
@@ -48,8 +48,26 @@ const groupsWith = (ctx: Context, playerId: string): GroupRow[] =>
     'SELECT g.* FROM groups g JOIN members m ON m.group_id = g.id WHERE m.player_id = ? AND m.left_at IS NULL ORDER BY m.joined_at', playerId,
   );
 
-/** Which of these people have kept one of Today's five. */
-const chosenToday = (ctx: Context, people: readonly PlayerRow[]): GroupSummary['people'] => {
+/** Miss this many days, and nobody waits for you any more. */
+const PATIENCE = 3;
+
+/**
+ * Who hasn't kept anything for days. Being asked about them, and seeing them named in the chat every
+ * evening, would make a lively group feel deserted. They're back as soon as they play. Somebody who has
+ * only just joined gets the same time to start.
+ */
+export function awayAmong(ctx: Context, people: readonly PlayerRow[]): Set<string> {
+  const rows = ctx.db.all<{ id: string }>(
+    `SELECT value AS id FROM json_each(?1)
+     WHERE NOT EXISTS (SELECT 1 FROM packs WHERE player_id = value AND played_at >= ?2 AND day IS NOT NULL AND kept_id IS NOT NULL)
+       AND NOT EXISTS (SELECT 1 FROM members WHERE player_id = value AND joined_at >= ?2)`,
+    JSON.stringify(people.map((person) => person.id)), dayStart(addDays(dayOf(ctx.now()), -PATIENCE)),
+  );
+  return new Set(rows.map((row) => row.id));
+}
+
+/** How everybody in a group stands today. */
+const standings = (ctx: Context, people: readonly PlayerRow[]): GroupSummary['people'] => {
   const played = new Set(
     ctx.db
       .all<{ player_id: string }>(
@@ -58,7 +76,8 @@ const chosenToday = (ctx: Context, people: readonly PlayerRow[]): GroupSummary['
       )
       .map((row) => row.player_id),
   );
-  return people.map((person) => ({ ...faceOf(person), chosen: played.has(person.id) }));
+  const away = awayAmong(ctx, people);
+  return people.map((person) => ({ ...faceOf(person), chosen: played.has(person.id), away: away.has(person.id) }));
 };
 
 // ── Coming and going ────────────────────────────────────────────────────────
@@ -160,7 +179,7 @@ export function changeCode(ctx: Context, player: PlayerRow, code: string): strin
 // ── Looking ─────────────────────────────────────────────────────────────────
 
 const summary = (ctx: Context, group: GroupRow, people = peopleIn(ctx, group.id)): GroupSummary => ({
-  code: group.code, name: group.name, people: chosenToday(ctx, people),
+  code: group.code, name: group.name, people: standings(ctx, people),
 });
 
 export const myGroups = (ctx: Context, player: PlayerRow): GroupSummary[] => groupsWith(ctx, player.id).map((group) => summary(ctx, group));

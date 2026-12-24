@@ -10,7 +10,7 @@ import { type CardWithFinder, loadCards, parseIds, toBlind, toCard } from './car
 import { type Context, GameError, randomId } from './context.ts';
 import { hostOf, notesOf, numberOf, rollOver, tally } from './daily.ts';
 import { type DailyRow, type GuessRow, type PackRow, type PlayerRow, transaction } from './db.ts';
-import { matesOf } from './groups.ts';
+import { awayAmong, matesOf } from './groups.ts';
 import { climb, isRushed, keep } from './packs.ts';
 import { award, faceOf, playerById } from './players.ts';
 
@@ -151,9 +151,11 @@ function readings(ctx: Context, player: PlayerRow, place: Place): Mind[] {
       ...(records.get(about) ?? { right: 0, of: 0 }),
     };
   };
+  // Whoever hasn't played a day that is over may never do so, and neither may somebody who has stayed away for days.
+  const away = awayAmong(ctx, mates);
+  const expected = (friend: PlayerRow) => place.day && !place.day.closed && !away.has(friend.id);
   const people = [...friends.values()]
-    // Whoever hasn't played a day that is over may never do so.
-    .filter((friend) => picks.has(friend.id) || (place.day && !place.day.closed) || said.has(friend.id))
+    .filter((friend) => picks.has(friend.id) || said.has(friend.id) || expected(friend))
     .map((friend): Mind => ({
       ...faceOf(friend),
       kind: 'friend',

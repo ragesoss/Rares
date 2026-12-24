@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react';
 import { type Reaction, TIERS } from '../../shared/rules.ts';
 import type { BinderCard, Config, Me } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import { AnotherDevice } from '../components/AnotherDevice.tsx';
 import { Chips, Link, Problem, RankMeter, SuitChips, Waiting } from '../components/Bits.tsx';
 import { MiniCard } from '../components/Card.tsx';
 import { CHECKLIST_SIZE, Checklist, checked } from '../components/Checklist.tsx';
 import { Dialog } from '../components/Dialog.tsx';
-import { copyText, plural } from '../format.ts';
+import { plural } from '../format.ts';
 import { useLoad, useTitle } from '../hooks.ts';
 import { complain, loadHello, setMe, startOver, toast } from '../store.ts';
 
@@ -118,7 +119,7 @@ function tierLine(cards: BinderCard[]): string {
 }
 
 function Account({ me, config }: { me: Me; config: Config }) {
-  const [link, setLink] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
   const [naming, setNaming] = useState(false);
   const [forgetting, setForgetting] = useState(false);
   const act = (work: () => Promise<void>) => () => void work().catch(complain);
@@ -128,12 +129,13 @@ function Account({ me, config }: { me: Me; config: Config }) {
       <p>
         {me.wikimedia
           ? <>Signed in as <strong>{me.wikimedia}</strong> on Wikimedia. Your binder follows you anywhere you sign in.</>
-          : config.shareUrl ? 'Your binder lives in this browser. Link another device, or sign in, so you can’t lose it.' : 'Your binder lives in this browser.'}
+          : !config.shareUrl ? 'Your binder lives in this browser.'
+          : `Your binder lives in this browser. Open it on another device too${config.wikimediaLogin ? ', or sign in' : ''}, so you can’t lose it.`}
         {me.wikimedia && !me.ownName && <> Other players know you only as <strong>{me.name}</strong>.</>}
       </p>
       <div className="buttons">
         {!me.wikimedia && config.wikimediaLogin && <a className="button" href="/auth/wikimedia">Sign in with Wikimedia</a>}
-        {config.shareUrl && <button type="button" className="button" onClick={act(async () => setLink((await api.link()).url))}>Link another device</button>}
+        {config.shareUrl && <button type="button" className="button" onClick={() => setLinking(true)}>Play on another device</button>}
         <button type="button" className="button" onClick={act(async () => setMe(await api.rename()))}>{me.ownName ? 'Give me a made-up name' : 'Give me another name'}</button>
         {me.wikimedia && !me.ownName && <button type="button" className="button" onClick={() => setNaming(true)}>Use my Wikimedia name</button>}
         {me.wikimedia && (
@@ -141,14 +143,7 @@ function Account({ me, config }: { me: Me; config: Config }) {
         )}
         <button type="button" className="quiet" onClick={() => setForgetting(true)}>Delete everything about me</button>
       </div>
-      {link && (
-        <Dialog title="Link another device" onClose={() => setLink(null)}>
-          <p>Open this link on your other device within 15 minutes. Anything you’ve kept there joins this binder.</p>
-          <p className="link-box">{link}</p>
-          <button type="button" className="button" onClick={async () => toast((await copyText(link)) ? 'Copied' : 'Select the link and copy it by hand.')}>Copy the link</button>
-          <p className="fine">It works once. Anyone who opens it gets your binder, so send it only to yourself.</p>
-        </Dialog>
-      )}
+      {linking && <AnotherDevice onClose={() => setLinking(false)} />}
       {naming && (
         <Dialog title={`Go by ${me.wikimedia}?`} onClose={() => setNaming(false)}>
           <p>Your Wikimedia name takes the place of {me.name} everywhere, including on cards you’ve already found.</p>

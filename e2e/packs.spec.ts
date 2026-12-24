@@ -430,26 +430,28 @@ test('a reported picture goes away and the player gets another pack', async ({ p
   expect(queue.map((item: { card: { id: number } }) => item.card.id)).toContain(card);
 });
 
-test('a binder can move to another device', async ({ page, browser }) => {
+test('a player can move to another device', async ({ page, browser }) => {
   await openPack(page);
   await choose(page, ['left', 'right', 'right', 'left'], 'Beautiful');
   const name = await page.locator('.facts h2').innerText();
   await page.goto('/binder');
   const made = page.waitForResponse('**/api/me/link');
-  await page.getByRole('button', { name: 'Link another device' }).click();
+  await page.getByRole('button', { name: 'Play on another device' }).click();
   const { url } = await (await made).json();
 
   const other = await somebody(browser);
   await other.goto(url);
-  await expect(other.locator('.pockets').getByAltText(name)).toBeVisible();
+  await expect(other.getByText(/^You’re .+ here, too\.$/)).toBeVisible();
   expect(other.url()).not.toContain('link=');
+  await other.goto('/binder');
+  await expect(other.locator('.pockets').getByAltText(name)).toBeVisible();
 });
 
-test('a link never takes over a binder without asking', async ({ page, browser }) => {
+test('a link never turns anybody into somebody else without asking', async ({ page, browser }) => {
   const makeLink = async () => {
     const made = page.waitForResponse('**/api/me/link');
     await page.goto('/binder');
-    await page.getByRole('button', { name: 'Link another device' }).click();
+    await page.getByRole('button', { name: 'Play on another device' }).click();
     return (await (await made).json()).url as string;
   };
   const other = await somebody(browser);
@@ -462,16 +464,21 @@ test('a link never takes over a binder without asking', async ({ page, browser }
   const theirs = await page.getByRole('heading', { level: 1 }).innerText();
 
   await other.goto(url);
-  const dialog = other.getByRole('dialog', { name: 'Open this binder here?' });
-  await expect(dialog).toContainText(theirs);
-  await expect(dialog).toContainText('The card you’ve kept here goes into it');
+  const dialog = other.getByRole('dialog', { name: 'Is this you?' });
+  await expect(dialog).toContainText(`makes you ${theirs} in this browser`);
+  await expect(dialog).toContainText('Everything you’ve done here comes along');
   await dialog.getByRole('button', { name: 'No, keep what’s here' }).click();
   await expect(dialog).toBeHidden();
-  await expect(other.getByRole('heading', { level: 1 })).toHaveText(name);
 
   // Asking didn't use the link up, and it works in a tab that is already on the page.
   await other.goto(url);
-  await dialog.getByRole('button', { name: 'Yes, open it' }).click();
+  await dialog.getByRole('button', { name: 'No, keep what’s here' }).click();
+  await other.goto('/binder');
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText(name);
+  await other.goto(url);
+  await dialog.getByRole('button', { name: 'Yes, that’s me' }).click();
+  await expect(other.getByText(`You’re ${theirs} here, too.`)).toBeVisible();
+  await other.goto('/binder');
   await expect(other.getByRole('heading', { level: 1 })).toHaveText(theirs);
   await expect(other.locator('.pockets.sheet li')).toHaveCount(1);
 });
