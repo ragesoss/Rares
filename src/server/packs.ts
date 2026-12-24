@@ -145,12 +145,12 @@ function findClimbing(ctx: Context, player: PlayerRow, theme: ThemeId): { tier: 
   return { tier: chosen.tier, cards: varied(shuffled(chosen.cards, ctx.random)) };
 }
 
-/** Five cards nobody has picked yet, from as many different places as possible. */
+/** Five cards nobody has picked yet, from as many different places as possible. Those set aside for a Daily Five wait for it. */
 function findFresh(ctx: Context, player: PlayerRow, theme: ThemeId): number[] {
   const draw = (from: ThemeId, count: number) =>
     ctx.db.all<Candidate>(
       `SELECT c.id, c.author, c.vein FROM cards c
-       WHERE c.state = 'pool' AND c.tier = 0 AND c.held_by IS NULL AND c.theme = ? AND ${UNSEEN}
+       WHERE c.state = 'pool' AND c.tier = 0 AND c.held_by IS NULL AND c.launch = 0 AND c.theme = ? AND ${UNSEEN}
        ORDER BY (c.id * ?) % 1000003 LIMIT ?`,
       from, player.id, 1 + Math.floor(ctx.random() * 999_983), count,
     );

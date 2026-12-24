@@ -3,10 +3,10 @@
  * simulated players. The rules are the real ones; only the supply of pictures is faked.
  */
 import type { NewCard } from '../server/commons.ts';
-import type { Context } from '../server/context.ts';
+import { type Context, shuffled } from '../server/context.ts';
 import type { CrowdOptions, createCrowd } from '../server/crowd.ts';
 import { type Db, type SqlValue, transaction } from '../server/db.ts';
-import { REACTIONS, type Reaction, addDays, dayOf, dayStart } from '../shared/rules.ts';
+import { PACK_SIZE, REACTIONS, type Reaction, TIER, addDays, dayOf, dayStart } from '../shared/rules.ts';
 import { THEMES } from '../shared/themes.ts';
 
 /** A card with a guess at how much people will like it, for the simulated ones to go by. */
@@ -16,6 +16,7 @@ export interface PreviewCard extends NewCard {
 }
 
 export const CROWD_SIZE = 36;
+type Crowd = Awaited<ReturnType<typeof createCrowd>>;
 
 export function tastes(cards: readonly Pick<PreviewCard, 'id' | 'appeal' | 'suit'>[]): CrowdOptions {
   const known = new Map(cards.map((card) => [card.id, card]));
@@ -29,53 +30,64 @@ export function tastes(cards: readonly Pick<PreviewCard, 'id' | 'appeal' | 'suit
   };
 }
 
-/** Keep this many cards ready in every theme that the visitor hasn't seen. One pack and a spare. */
-const READY = 6;
+/** Cards kept ready for the visitor in every theme: a pack's worth and a spare. */
+const READY = PACK_SIZE + 1;
+/** In this many themes, a pack's worth of cards others have already kept. A small box would hardly ever have five by itself. */
+const CLIMBING = 4;
 /** Pictures from this many of the visitor's last packs don't come back yet. */
-const RECENT = 6;
+const RECENT = 4;
 
 /** Pictures that have had their run return as if nobody had ever seen them. What the visitor keeps is theirs for good. */
-export function goRound(ctx: Context): void {
-  const { db } = ctx;
+export function goRound(ctx: Context, crowd: Crowd): void {
+  const { db, random } = ctx;
   const visitor = db.get<{ id: string }>('SELECT id FROM players WHERE simulated = 0 AND gone = 0 ORDER BY created_at DESC LIMIT 1')?.id ?? '';
-  const ready = new Map(
-    db.all<{ theme: string; cards: number }>(
-      `SELECT c.theme, COUNT(*) AS cards FROM cards c WHERE c.state = 'pool' AND c.tier = 0 AND c.held_by IS NULL
-         AND NOT EXISTS (SELECT 1 FROM seen s WHERE s.player_id = ? AND s.card_id = c.id) GROUP BY c.theme`, visitor,
-    ).map((row) => [row.theme, row.cards]),
-  );
-  for (const { id: theme } of THEMES) {
-    const missing = READY - (ready.get(theme) ?? 0);
-    if (missing <= 0) continue;
-    const rested = db.all<{ id: number }>(
-      `SELECT id FROM cards WHERE (state = 'out' OR (state = 'pool' AND tier > 0 AND held_by IS NULL)) AND theme = ?
-         AND id NOT IN (SELECT card_id FROM keeps WHERE player_id = ?)
-         AND id NOT IN (
-           SELECT card.value FROM (
-             SELECT cards FROM packs WHERE player_id = ? AND played_at IS NOT NULL ORDER BY played_at DESC LIMIT ${RECENT}
-           ) recent, json_each(recent.cards) card)
-       ORDER BY state = 'pool', tier, COALESCE(tier_at, 0), (id * ?) % 1009 LIMIT ?`,
-      theme, visitor, visitor, 1 + Math.floor(ctx.random() * 1_000), missing,
-    );
-    transaction(db, () => rested.forEach(({ id }) => renew(db, id)));
-  }
-}
+  const ready = (theme: string, tier: number) =>
+    db.get<{ cards: number }>(
+      `SELECT COUNT(*) AS cards FROM cards c WHERE c.state = 'pool' AND c.held_by IS NULL AND c.launch = 0 AND c.theme = ? AND c.tier = ?
+       AND NOT EXISTS (SELECT 1 FROM seen s WHERE s.player_id = ? AND s.card_id = c.id)`, theme, tier, visitor,
+    )!.cards;
+  /** Take cards back out of circulation, the ones the visitor met longest ago first. */
+  const renew = (theme: string, count: number): number[] => {
+    const cards = db.all<{ id: number }>(
+      `WITH met AS (
+         SELECT card.value AS id, MIN(p.ago) AS ago FROM (
+           SELECT cards, ROW_NUMBER() OVER (ORDER BY played_at DESC) AS ago FROM packs WHERE player_id = ?1 AND played_at IS NOT NULL
+         ) p, json_each(p.cards) card GROUP BY card.value)
+       SELECT c.id FROM cards c LEFT JOIN met ON met.id = c.id
+       WHERE c.theme = ?2 AND c.held_by IS NULL AND (c.state = 'out' OR (c.state = 'pool' AND (c.tier > 0 OR met.id IS NOT NULL)))
+         AND COALESCE(met.ago, 1000) > ?3 AND c.id NOT IN (SELECT card_id FROM keeps WHERE player_id = ?1)
+       ORDER BY c.state = 'pool' AND met.id IS NULL, met.ago IS NOT NULL, met.ago DESC, c.tier, (c.id * ?4) % 1009 LIMIT ?5`,
+      visitor, theme, RECENT, 1 + Math.floor(random() * 1_000), count,
+    ).map((row) => row.id);
+    for (const card of cards) {
+      for (const table of ['keeps', 'climbs', 'seen']) db.run(`DELETE FROM ${table} WHERE card_id = ?`, card);
+      db.run(
+        `UPDATE cards SET state = 'pool', tier = 0, tier_at = NULL, finder_id = NULL, suit = NULL,
+         upsets = 0, mulligans = 0, launch = 0 WHERE id = ?`, card,
+      );
+    }
+    return cards;
+  };
 
-function renew(db: Db, card: number): void {
-  for (const table of ['keeps', 'climbs', 'seen']) db.run(`DELETE FROM ${table} WHERE card_id = ?`, card);
-  db.run(
-    `UPDATE cards SET state = 'pool', tier = 0, tier_at = NULL, finder_id = NULL, suit = NULL,
-     upsets = 0, mulligans = 0, launch = 0 WHERE id = ?`, card,
-  );
+  transaction(db, () => {
+    const themes = shuffled(THEMES.map((theme) => theme.id), random);
+    const climbing = themes.filter((theme) => [TIER.uncommon, TIER.rare, TIER.epic].some((tier) => ready(theme, tier) >= PACK_SIZE));
+    for (const theme of themes.filter((id) => !climbing.includes(id)).slice(0, Math.max(0, CLIMBING - climbing.length))) {
+      const tier = random() < 0.6 ? TIER.uncommon : random() < 0.75 ? TIER.rare : TIER.epic;
+      for (const card of renew(theme, READY - ready(theme, tier))) crowd.raise(card, tier);
+    }
+    for (const theme of themes) {
+      const missing = READY - ready(theme, TIER.common);
+      if (missing > 0) renew(theme, missing);
+    }
+  });
 }
-
-type Crowd = Awaited<ReturnType<typeof createCrowd>>;
 
 /** Other people open packs. */
 export function passTime(ctx: Context, crowd: Crowd, packs: number): void {
   for (let i = 0; i < packs; i++) {
     crowd.playOne();
-    goRound(ctx);
+    goRound(ctx, crowd);
   }
 }
 

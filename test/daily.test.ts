@@ -170,8 +170,12 @@ it('opens with the hand-picked sets while there are no Legendaries yet', async (
     const cards = JSON.parse(rollOver(young)!.cards) as number[];
     playDaily(young, voter, dayOf(young.now()), { choices: choicesFor(cards, 8002), ms: [1, 1, 1, 1], reaction: 'funny' });
   }
+  // One of tomorrow's five turns out to be unsuitable. The set after it lends a card.
+  addCards(young, [8021, 8022, 8023, 8024, 8025].map((id) => makeCard(id, { launch: 3, theme: 'paper' })));
+  report(young, voters[0]!, 8015, 'scan');
   young.advance(DAY);
-  expect(ids(rollOver(young))).toEqual([8011, 8012, 8013, 8014, 8015]);
+  expect(ids(rollOver(young)).slice(0, 4)).toEqual([8011, 8012, 8013, 8014]);
+  expect(ids(rollOver(young))[4]).toBeGreaterThan(8020);
   expect(card(young, 8002).tier).toBe(5);
 });
 

@@ -280,6 +280,14 @@ describe('reports', () => {
   });
 });
 
+it('keeps pictures set aside for a Daily Five out of ordinary packs', async () => {
+  world.db.run('UPDATE cards SET launch = 1 WHERE id % 60 > 14');
+  for (let i = 0; i < 6; i++) {
+    const ids = dealTable(world, await join(world)).flatMap((pack) => pack.cards).map((entry) => entry.id);
+    expect(ids.filter((id) => card(world, id).launch > 0)).toEqual([]);
+  }
+});
+
 it('deals different themes to anyone who wants something else', async () => {
   const player = await join(world);
   const before = dealTable(world, player);

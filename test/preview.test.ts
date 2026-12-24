@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { SqlJs } from 'sql.js/dist/sql-wasm-inline.js';
 import { loadSqlite, openInBrowser } from '../src/preview/sqlite.ts';
-import { type PreviewCard, dump, goRound, passTime, restore, tastes } from '../src/preview/world.ts';
+import { type PreviewCard, dump, passTime, restore, tastes } from '../src/preview/world.ts';
 import { createCrowd } from '../src/server/crowd.ts';
 import { dailyState } from '../src/server/daily.ts';
 import type { PackRow } from '../src/server/db.ts';
@@ -30,28 +30,29 @@ describe('a small box of pictures', () => {
     passTime(world, crowd, 60);
     const player = await join(world);
     const kept = new Set<number>();
+    const outcomes = new Map<string, number>();
+    let recent: number[][] = [];
     for (let turn = 0; turn < 60; turn++) {
       const table = dealTable(world, reload(world, player));
       expect(table.length, `packs on the table after ${turn}`).toBe(3);
       const pack = table[turn % table.length]!;
-      expect(pack.cards.filter((card) => kept.has(card.id))).toEqual([]);
+      const ids = pack.cards.map((card) => card.id);
+      expect(ids.filter((id) => kept.has(id)), 'kept cards coming back').toEqual([]);
+      expect(ids.filter((id) => recent.flat().includes(id)), 'cards from the last few packs').toEqual([]);
+      recent = [...recent, ids].slice(-4);
       world.advance(30_000);
       const result = playPack(world, reload(world, player), pack.id, { choices: [1, 0, 1, 0], ms: [900, 900, 900, 900], reaction: 'funny' });
       kept.add(result.kept.id);
+      outcomes.set(result.outcome, (outcomes.get(result.outcome) ?? 0) + 1);
       passTime(world, crowd, 3);
     }
     expect(binder(world, player.id)).toHaveLength(60);
+    // There is a ladder to see, not just fresh packs.
+    expect(outcomes.get('raised')).toBeGreaterThan(10);
     // Whatever a real player holds keeps its history.
     for (const { card } of binder(world, player.id)) expect(card.tier).toBeGreaterThan(0);
   });
 
-  it('leaves a well-stocked box alone', () => {
-    const world = createWorld();
-    addCards(world, smallBox(12));
-    world.db.run(`UPDATE cards SET state = 'out', tier = 2 WHERE id <= 4`);
-    goRound(world);
-    expect(world.db.get('SELECT COUNT(*) AS n FROM cards WHERE state = ?', 'out')).toEqual({ n: 4 });
-  });
 });
 
 describe('the game in a browser tab', () => {

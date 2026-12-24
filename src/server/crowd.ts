@@ -4,11 +4,11 @@
  * left out of every export.
  */
 import { PACK_SIZE, type Choice, REACTIONS, type Reaction, dayOf } from '../shared/rules.ts';
-import { parseIds } from './cards.ts';
-import type { Context } from './context.ts';
+import { loadCards, parseIds } from './cards.ts';
+import { type Context, shuffled } from './context.ts';
 import { playDaily, rollOver } from './daily.ts';
 import type { PlayerRow } from './db.ts';
-import { dealTable, discard, playPack } from './packs.ts';
+import { climb, dealTable, discard, keep, playPack } from './packs.ts';
 import { playerById, register } from './players.ts';
 
 export interface CrowdOptions {
@@ -60,6 +60,14 @@ export async function createCrowd(ctx: Context, size: number, options: CrowdOpti
       ctx.db.run('UPDATE players SET last_played = 0 WHERE id = ?', bot.id);
       playPack(ctx, player, pack.id, { choices, ms: times(), reaction: toss ? null : react(kept, ctx.random) });
       return true;
+    },
+    /** Skip ahead: a card nobody has seen, as it would be after this many bots in a row had kept it. */
+    raise(cardId: number, tier: number): void {
+      for (const [index, bot] of shuffled(bots, ctx.random).slice(0, tier).entries()) {
+        const card = loadCards(ctx, [cardId])[0]!;
+        climb(ctx, card, index + 1, bot.id, null);
+        keep(ctx, playerById(ctx, bot.id)!, card, react(cardId, ctx.random), index + 1, null);
+      }
     },
     /** Part of the crowd plays today's Daily Five. */
     playDaily(turnout: number): number {

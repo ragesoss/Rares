@@ -65,11 +65,9 @@ function fill(ctx: Context, chosen: Candidate[]): Candidate[] {
   // Legendaries first, longest-waiting first. A young game hasn't made five yet, so a hand-picked
   // set carries the first days, then the best cards still climbing, then anything unseen.
   add(db.all(`SELECT ${columns} FROM cards WHERE state = 'final' ORDER BY tier_at LIMIT 40`));
-  if (chosen.length < PACK_SIZE) {
-    const set = db.get<{ launch: number }>(
-      `SELECT MIN(launch) AS launch FROM cards WHERE launch > 0 AND state = 'pool' AND tier = 0 AND held_by IS NULL`,
-    )?.launch;
-    if (set) add(db.all(`SELECT ${columns} FROM cards WHERE launch = ? AND state = 'pool' AND held_by IS NULL`, set));
+  const waiting = `FROM cards WHERE launch > 0 AND state = 'pool' AND tier = 0`;
+  for (const { launch } of db.all<{ launch: number }>(`SELECT DISTINCT launch ${waiting} ORDER BY launch LIMIT 3`)) {
+    add(db.all(`SELECT ${columns} ${waiting} AND launch = ?`, launch));
   }
   for (const floor of [TIER.rare, TIER.uncommon, TIER.common]) {
     if (chosen.length === PACK_SIZE) break;

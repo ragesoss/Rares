@@ -10,7 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { parseArgs } from 'node:util';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
-import { CROWD_SIZE, type PreviewCard, dump, goRound, tastes } from '../src/preview/world.ts';
+import { CROWD_SIZE, type PreviewCard, dump, passTime, tastes } from '../src/preview/world.ts';
 import type { Context } from '../src/server/context.ts';
 import { createCrowd, seeded } from '../src/server/crowd.ts';
 import { openDatabase } from '../src/server/db-node.ts';
@@ -45,10 +45,7 @@ const crowd = await createCrowd(ctx, CROWD_SIZE, tastes(cards));
 while (dayOf(clock) < today) {
   crowd.playDaily(0.8);
   for (let pack = 0; pack < 24; pack++) {
-    crowd.playOne();
-    // With so few pictures, a card that lost still deserves another go. Otherwise nothing gets far.
-    ctx.db.run(`UPDATE cards SET state = 'pool' WHERE state = 'out' AND tier BETWEEN 1 AND 3`);
-    goRound(ctx);
+    passTime(ctx, crowd, 1);
     clock += 1_500_000;
   }
   clock = dayStart(dayOf(clock)) + DAY + 10 * 3_600_000;
