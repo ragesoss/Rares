@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { GROUPS_EACH, GROUP_NAME_LENGTH, GROUP_SIZE, imageUrl } from '../../shared/rules.ts';
 import type { Config, Group, GroupInvite, GroupSummary, Me, Reader } from '../../shared/types.ts';
 import { api } from '../api.ts';
@@ -9,7 +9,7 @@ import { Dialog } from '../components/Dialog.tsx';
 import { Crew, Disc, lettersFor } from '../components/Faces.tsx';
 import { NameFields, StartGroup, useName } from '../components/StartGroup.tsx';
 import { copyText, count, shortDay } from '../format.ts';
-import { useLoad, useTitle } from '../hooks.ts';
+import { useLoad, useLookAgain, useTitle } from '../hooks.ts';
 import { navigate } from '../router.ts';
 import { send } from '../share.ts';
 import { complain, setMe, toast } from '../store.ts';
@@ -20,7 +20,8 @@ const NO_LINKS = 'This preview lives in your browser alone, so there’s no link
 /** The chats you play in. */
 export function Friends({ me, config }: { me: Me; config: Config }) {
   useTitle('Friends');
-  const { data, problem, retry } = useLoad(() => api.groups(), [me.id, me.groups]);
+  const { data, setData, problem, retry } = useLoad(() => api.groups(), [me.id, me.groups]);
+  useLookAgain(() => void api.groups().then(setData, () => {}));
   const [open, setOpen] = useState<'group' | 'name' | 'device' | null>(null);
   const close = () => setOpen(null);
   return (
@@ -80,6 +81,8 @@ function Rename({ me, onClose }: { me: Me; onClose: () => void }) {
 
 export function GroupPage({ code, me, config }: { code: string; me: Me; config: Config }) {
   const { data, setData, problem, retry } = useLoad(() => api.group(code), [code, me.id]);
+  // Friends keep turning up while this is open, and at some point it's a new day.
+  useLookAgain(() => void (data?.member && api.group(code).then(setData, () => {})));
   useTitle(data?.name || 'A group');
   if (problem) return <main className="page"><Problem message={problem} onRetry={retry} /></main>;
   if (!data) return <main className="page"><Waiting /></main>;
@@ -111,7 +114,7 @@ function Invitation({ group, me, config, onJoined }: { group: GroupInvite; me: M
   const names = list(group.people.map((person) => person.name));
   return (
     <main className="page invitation">
-      <Crew people={group.people} size={52} />
+      <Crew people={group.people} size={52} most={GROUP_SIZE} />
       <h1>{group.name}</h1>
       <p className="lead-text">Five pictures a day. Everybody keeps one, and guesses who kept what. {names} {group.people.length === 1 ? 'is' : 'are'} in.</p>
       {group.full ? (
@@ -122,7 +125,7 @@ function Invitation({ group, me, config, onJoined }: { group: GroupInvite; me: M
       ) : (
         <form className="form" onSubmit={join}>
           <NameFields {...named.fields} />
-          <button type="submit" className="button button-big" disabled={busy || named.missing}>I’m in</button>
+          <button type="submit" className="button button-big" disabled={named.missing} aria-disabled={busy}>I’m in</button>
           <p className="fine">No account, no email. Only this group sees that name.</p>
         </form>
       )}
@@ -143,15 +146,6 @@ function Inside({ group, me, config, onChange }: { group: Group; me: Me; config:
   const known = findings(group, me.id);
   const url = config.shareUrl && `${config.shareUrl}/g/${group.code}`;
   const played = group.people.find((person) => person.id === me.id)?.chosen ?? me.playedToday;
-
-  // Friends keep turning up while this is open.
-  useEffect(() => {
-    if (missing.length === 0) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') api.group(group.code).then((next) => next.member && onChange(next), () => {});
-    }, 30_000);
-    return () => clearInterval(timer);
-  }, [group.code, missing.length]);
 
   const invite = () => send(`${group.name} on Rares: five pictures a day. Everybody keeps one, and guesses who kept what. Are you in?`, url);
   const call = (people: typeof others, what: string) => () => void send(`Rares${group.number ? ` No. ${count(group.number)}` : ''}: ${list(people.map((person) => person.name), 6)}, ${what}.`, url);
@@ -210,10 +204,11 @@ function Inside({ group, me, config, onChange }: { group: Group; me: Me; config:
       {group.days.length > 0 && (
         <section className="group-days">
           <h2>Lately</h2>
+          {group.days.some((day) => !day.played) && <p className="fine">Play a day you’ve missed, and you’ll see who kept what.</p>}
           <ol>
             {group.days.map((day) => (
-              <li key={day.day}>
-                <Link to={`/day/${day.day}`}>No. {count(day.number)}<span>{shortDay(day.day)}</span></Link>
+              <li key={day.day} data-unplayed={!day.played || undefined}>
+                <Link to={`/day/${day.day}`}>No. {count(day.number)}<span>{shortDay(day.day)}{!day.played && '. Play it'}</span></Link>
                 <ul>
                   {day.cards.map((card) => {
                     const here = day.picks.filter((pick) => pick.kept === card.id).flatMap((pick) => group.people.find((person) => person.id === pick.id) ?? []);

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { DEMO, expect, handedOver, keep, say, showMe, somebody, test } from './play.ts';
+import { DEMO, expect, handedOver, keep, read, say, sayAnything, showMe, somebody, test } from './play.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
 
@@ -90,6 +90,44 @@ test('somebody who comes later can still be guessed', async ({ page: ann, browse
   await expect(ann.getByRole('heading', { name: 'You read them both' })).toBeVisible();
 });
 
+test('somebody who comes later is heard before the score counts them, and closes nothing', async ({ page: ann, browser }) => {
+  const link = await startGroup(ann);
+  const ben = await somebody(browser);
+  await join(ben, link, 'Ben');
+  await ann.clock.install();
+  await ann.goto('/');
+  await keep(ann, 2);
+  await say(ann, 'Which one did we keep?', 2);
+  await say(ann, 'Which one will Ben keep?', 4);
+  await showMe(ann);
+  await expect(ann.getByRole('heading', { name: 'You read us like a book' })).toBeVisible();
+  await button(ann, 'Post the five').click();
+  const post = ann.getByRole('dialog', { name: 'Post the five' });
+  await expect(post.getByAltText(/^Five numbered pictures/)).toBeVisible();
+
+  // Every headline from here on, in the order they came.
+  await ann.evaluate(() => {
+    const said: string[] = [];
+    Object.assign(window, { said });
+    const note = () => {
+      const now = document.querySelector('.round-lead h1')?.textContent;
+      if (now && now !== said.at(-1)) said.push(now);
+    };
+    note();
+    new MutationObserver(note).observe(document.querySelector('.round-lead')!, { childList: true, characterData: true, subtree: true });
+  });
+  await keep(ben, 4);
+  // Nobody looks for news while a dialog is open.
+  await ann.clock.runFor(25_000);
+  await expect(post).toBeVisible();
+  await post.getByRole('button', { name: 'Close', exact: true }).click();
+  await ann.clock.runFor(6_000);
+  await expect(ann.getByRole('heading', { name: 'You read them both' })).toBeVisible();
+  expect(await ann.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual([
+    'You read us like a book', 'Ben kept number 4. You knew!', 'You read them both',
+  ]);
+});
+
 test('somebody who turns up in a second browser is still the same person', async ({ page: ann, browser }) => {
   const link = await startGroup(ann);
   const ben = await somebody(browser);
@@ -147,10 +185,13 @@ test('whoever made a group looks after it', async ({ page: ann, browser }) => {
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(ann.getByRole('heading', { name: 'Friday crew' })).toBeVisible();
 
-  await dialog.getByRole('button', { name: 'Take out' }).click();
+  // Neither happens by accident: the question appears right under the finger, so the second half of a double tap doesn't answer it.
+  await dialog.getByRole('button', { name: 'Take out' }).dblclick();
+  await read(ann);
   await dialog.getByRole('button', { name: 'Yes, take Ben out' }).click();
   await expect(dialog.getByText('Take somebody out')).toBeHidden();
-  await dialog.getByRole('button', { name: 'It got around. Change it' }).click();
+  await dialog.getByRole('button', { name: 'It got around. Change it' }).dblclick();
+  await read(ann);
   await dialog.getByRole('button', { name: 'Yes, make a new one' }).click();
   await expect(ann.getByText('The old link has stopped working.')).toBeVisible();
   await expect(ann).not.toHaveURL(link);
@@ -174,4 +215,19 @@ test('a demo brings some friends along', async ({ page }) => {
   // They have some days behind them, so there is something to know.
   await expect(page.getByRole('heading', { name: 'What we know so far' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Lately' })).toBeVisible();
+
+  // Who kept what on a day comes out once you've played it, and not a moment before.
+  const days = page.locator('.group-days ol > li');
+  await expect(days.first()).toContainText('Play it');
+  await expect(page.locator('.group-days .crew')).toHaveCount(0);
+  await days.first().getByRole('link').click();
+  await keep(page, 1);
+  await sayAnything(page, false);
+  await showMe(page);
+  await page.getByRole('button', { name: 'All at once' }).click();
+  await expect(page.getByRole('heading', { name: 'Who kept what', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(days.first()).not.toContainText('Play it');
+  await expect(days.first().getByRole('img', { name: /^Kept by .*you/i })).toHaveCount(1);
+  await expect(days.nth(1).locator('.crew')).toHaveCount(0);
 });

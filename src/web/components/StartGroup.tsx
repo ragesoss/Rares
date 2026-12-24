@@ -24,7 +24,7 @@ export function NameFields({ name, colour, onName, onColour }: {
       </div>
       <div className="colours" role="radiogroup" aria-label="Your color">
         {Array.from({ length: COLOURS }, (_, index) => (
-          <button key={index} type="button" role="radio" aria-checked={colour === index} aria-label={COLOUR_NAMES[index]} data-colour={index} onClick={() => onColour(index)} />
+          <input key={index} type="radio" name={`${id}c`} checked={colour === index} aria-label={COLOUR_NAMES[index]} data-colour={index} onChange={() => onColour(index)} />
         ))}
       </div>
     </div>
@@ -74,7 +74,7 @@ export function StartGroup({ me, onClose }: { me: Me; onClose: () => void }) {
           <label htmlFor={id}>And the group?</label>
           <input id={id} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={GROUP_NAME_LENGTH} placeholder="Family, Thursday crew, 7B" autoComplete="off" />
         </div>
-        <button type="submit" className="button button-big" disabled={busy || named.missing}>Get the link</button>
+        <button type="submit" className="button button-big" disabled={named.missing} aria-disabled={busy}>Get the link</button>
       </form>
     </Dialog>
   );
