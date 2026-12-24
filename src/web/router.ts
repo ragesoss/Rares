@@ -1,0 +1,50 @@
+import { useSyncExternalStore } from 'react';
+
+/**
+ * Paths on the web, plain hashes in the preview (where only the part after # belongs to us).
+ * Screens only ever see paths.
+ */
+let mode: 'path' | 'hash' = 'path';
+export const useHashes = (): void => void (mode = 'hash');
+
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((listener) => listener());
+
+const fromHash = (hash: string) => `/${hash.replace(/^#/, '').replace('-', '/')}`;
+const toHash = (path: string) => `#${path.replace(/^\//, '').replace('/', '-') || 'packs'}`;
+
+export function currentPath(): string {
+  if (mode === 'path') return location.pathname;
+  const path = fromHash(location.hash);
+  return path === '/packs' ? '/' : path;
+}
+
+export const hrefFor = (path: string): string => (mode === 'path' ? path : toHash(path));
+
+/** An open pack has a history entry of its own, so the back button puts it down. */
+export const openPack = (): void => history.pushState({ playing: true }, '', location.href);
+export const isPlaying = (): boolean => (history.state as { playing?: boolean } | null)?.playing === true;
+
+export function navigate(path: string, options: { replace?: boolean } = {}): void {
+  if (path === currentPath()) {
+    if (isPlaying()) history.back();
+    return;
+  }
+  // Leaving from inside a pack takes over its entry, so going back lands on the page before it.
+  history[options.replace || isPlaying() ? 'replaceState' : 'pushState'](null, '', hrefFor(path));
+  notify();
+  scrollTo(0, 0);
+}
+
+export function usePath(): string {
+  return useSyncExternalStore((listener) => {
+    listeners.add(listener);
+    addEventListener('popstate', listener);
+    addEventListener('hashchange', listener);
+    return () => {
+      listeners.delete(listener);
+      removeEventListener('popstate', listener);
+      removeEventListener('hashchange', listener);
+    };
+  }, currentPath);
+}

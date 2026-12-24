@@ -1,0 +1,39 @@
+import { type DependencyList, useCallback, useEffect, useRef, useState } from 'react';
+import { messageOf } from './store.ts';
+
+/** Load something when the inputs change, ignoring answers that arrive after they have changed again. */
+export function useLoad<T>(load: () => Promise<T>, inputs: DependencyList) {
+  const [data, setData] = useState<T | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const turn = useRef(0);
+  const run = useCallback(() => {
+    const mine = ++turn.current;
+    setProblem(null);
+    load().then(
+      (value) => mine === turn.current && setData(value),
+      (error: unknown) => mine === turn.current && setProblem(messageOf(error)),
+    );
+  }, inputs);
+  useEffect(() => {
+    setData(null);
+    run();
+    return () => void turn.current++;
+  }, [run]);
+  return { data, setData, problem, retry: run };
+}
+
+/** The time, refreshed often enough for a countdown in minutes. */
+export function useNow(every = 20_000): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(timer);
+  }, [every]);
+  return now;
+}
+
+export function useTitle(title: string): void {
+  useEffect(() => {
+    document.title = title === 'Rares' ? title : `${title} — Rares`;
+  }, [title]);
+}

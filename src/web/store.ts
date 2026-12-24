@@ -1,0 +1,73 @@
+import { useSyncExternalStore } from 'react';
+import type { Me, SealedPack, Table } from '../shared/types.ts';
+import { ApiError, api } from './api.ts';
+
+export interface State {
+  table: Table | null;
+  problem: string | null;
+  /** A short message that goes away by itself. */
+  toast: { id: number; text: string } | null;
+}
+
+let state: State = { table: null, problem: null, toast: null };
+let dealtAt = 0;
+const listeners = new Set<() => void>();
+
+function set(patch: Partial<State>): void {
+  state = { ...state, ...patch };
+  listeners.forEach((listener) => listener());
+}
+
+export const useStore = (): State =>
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => state,
+  );
+
+/** Keep packs where they lie: a new pack takes the place of the one that was opened. */
+function settle(before: SealedPack[], after: SealedPack[]): SealedPack[] {
+  const incoming = after.filter((pack) => !before.some((other) => other.id === pack.id));
+  const kept = before.map((pack) => after.find((other) => other.id === pack.id) ?? incoming.shift() ?? null);
+  return [...kept, ...incoming].filter((pack): pack is SealedPack => pack !== null);
+}
+
+export function setTable(table: Table): void {
+  dealtAt = Date.now();
+  set({ table: { ...table, packs: settle(state.table?.packs ?? [], table.packs) }, problem: null });
+}
+
+export function setMe(patch: Partial<Me>): void {
+  if (state.table) set({ table: { ...state.table, me: { ...state.table.me, ...patch } } });
+}
+
+export async function loadTable(): Promise<void> {
+  try {
+    setTable(await api.table());
+  } catch (error) {
+    set({ problem: messageOf(error) });
+  }
+}
+
+/** Packs go stale and cards climb while a tab sits in the background. */
+export function refreshIfOld(): void {
+  if (state.table && Date.now() - dealtAt > 10 * 60_000) void loadTable();
+}
+
+let toasts = 0;
+export function toast(text: string): void {
+  const id = ++toasts;
+  set({ toast: { id, text } });
+  setTimeout(() => state.toast?.id === id && set({ toast: null }), 4_500);
+}
+
+export const messageOf = (error: unknown): string =>
+  error instanceof ApiError ? error.message : 'Something went wrong. Try again in a moment.';
+
+/** Show what went wrong; if the session is gone, start again rather than fail forever. */
+export function complain(error: unknown): void {
+  toast(messageOf(error));
+  if (error instanceof ApiError && error.status === 401) void loadTable();
+}
