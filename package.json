@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.20"
   },
   "scripts": {
     "dev": "node --disable-warning=ExperimentalWarning scripts/dev.ts",

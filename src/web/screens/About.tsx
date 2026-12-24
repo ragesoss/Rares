@@ -57,14 +57,16 @@ export function About({ config }: { config: Config }) {
 
       <section id="data">
         <h2>The data</h2>
-        <p>{config.demo ? 'In the real game, every choice is' : 'Every choice made here is'} open data, dedicated to the public domain under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>. Files are identified by their Commons M-number, so the data joins up with structured data on Commons and Wikidata. Nothing in it says who made a choice, or that two choices were made by the same person.</p>
+        <p>{config.demo ? 'In the real game, every choice is' : 'Every choice made here is'} open data, dedicated to the public domain under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>. Files are identified by their Commons M-number, so the data joins up with structured data on Commons and Wikidata.</p>
+        <p>The files name nobody, and don’t show that two packs were opened by the same person. But a card does credit the people who kept it, so anyone can match it to the pack it came from and see what it beat. That’s why names here are made up{config.wikimediaLogin ? ', unless you ask to go by your own' : ''}.</p>
         {config.shareUrl && !config.demo && (
           <ul className="downloads">
             <li><a href="/data/cards.csv">cards.csv</a><span>Every picture that has been played: tier, suit, wins, losses, awards and use</span></li>
-            <li><a href="/data/duels.csv">duels.csv</a><span>Every head-to-head: both pictures, the winner and how long it took to decide</span></li>
+            <li><a href="/data/duels.csv">duels.csv</a><span>Every head-to-head: both pictures, the winner, how long it took to decide, and whether the pack was worth keeping at all</span></li>
             <li><a href="/data/reactions.csv">reactions.csv</a><span>Every time someone called a picture beautiful, strange, funny, moving or fascinating</span></li>
           </ul>
         )}
+        {config.shareUrl && !config.demo && <p>Each day is added when it’s over, at midnight UTC.</p>}
         <p>If you curate on Commons, start with the <Link to="/gallery">hidden gems</Link>: pictures people keep choosing that have no award and appear in no article.{config.shareUrl && <> There’s also <a href="/daily.xml">a feed of each day’s winner</a>.</>}</p>
       </section>
 
@@ -72,7 +74,7 @@ export function About({ config }: { config: Config }) {
         <h2>What we keep about you</h2>
         {config.shareUrl ? (
           <>
-            <p>One cookie, a made-up name and your choices. No email, no tracking, no ads, and your network address is never saved. You can delete everything about you at the bottom of <Link to="/binder">your binder</Link>.</p>
+            <p>One cookie, a made-up name and your choices. No email, no tracking, no ads, and your network address is never saved. {config.wikimediaLogin && ' If you sign in with Wikimedia we keep your username too, and show it to others only if you say so.'} You can delete everything about you at the bottom of <Link to="/binder">your binder</Link>.</p>
             <p>Pictures load straight from Wikimedia’s servers, under <a href="https://foundation.wikimedia.org/wiki/Policy:Privacy_policy">their privacy policy</a>.</p>
           </>
         ) : (

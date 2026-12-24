@@ -22,8 +22,9 @@ function smallBox(each: number): PreviewCard[] {
 }
 
 describe('a small box of pictures', () => {
-  it('never runs dry, and never deals back what a player keeps', async () => {
-    const world = createWorld(4);
+  // Several runs, because one alone says more about its seed than about the box.
+  it.each([1, 2, 3, 4])('never runs dry, and never deals back what a player keeps (%i)', async (seed) => {
+    const world = createWorld(seed);
     const cards = smallBox(20);
     addCards(world, cards);
     const crowd = await createCrowd(world, 12, tastes(cards));

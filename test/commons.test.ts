@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CommonsBusy, type CommonsPage, type NewCard, authorName, cardName, fetchBatch, isGone, isText, plain, readableDate, toNewCard, yearOf,
 } from '../src/server/commons.ts';
-import { DEFAULT_LEVELS, addCards, nextSearch, runSearch, veinSearch } from '../src/server/stock.ts';
+import { DEFAULT_LEVELS, addCards, createRests, nextSearch, runSearch, veinSearch } from '../src/server/stock.ts';
 import { THEMES } from '../src/shared/themes.ts';
 import { VEINS } from '../src/server/veins.ts';
 import { card, createWorld, stockWorld } from './helpers.ts';
@@ -162,6 +162,34 @@ describe('restocking', () => {
     expect(nextSearch(world, levels)?.theme).toBe('sky');
     expect(nextSearch(createWorld(), DEFAULT_LEVELS)).not.toBeNull();
   });
+  it('lets a shelf rest when digging turns up nothing new, longer each time', () => {
+    const world = createWorld();
+    stockWorld(world, 30, 30);
+    const levels = { fresh: 30, controls: 30 };
+    world.db.run(`UPDATE cards SET state = 'out' WHERE theme = 'sky' OR (theme = 'paper' AND id % 2 = 0)`);
+    const { resting, record } = createRests(world.now);
+    const next = () => nextSearch(world, levels, resting)?.shelf ?? null;
+    expect(next()).toBe('sky');
+    record('sky', 0);
+    expect(next()).toBe('paper');
+    record('paper', 12);
+    expect(next()).toBe('paper');
+    record('paper', 0);
+    // Everything that needs filling has just come up empty, so leave Commons alone.
+    expect(next()).toBeNull();
+
+    world.advance(60_000);
+    expect(next()).toBe('sky');
+    const rest = () => {
+      let minutes = 0;
+      for (record('sky', 0); resting('sky'); minutes++) world.advance(60_000);
+      return minutes;
+    };
+    expect([rest(), rest(), rest(), rest(), rest(), rest(), rest()]).toEqual([2, 4, 8, 16, 32, 60, 60]);
+    record('sky', 1);
+    expect(resting('sky')).toBe(false);
+    expect(rest()).toBe(1);
+  });
   it('hides Featured Pictures as benchmarks and never adds a file twice', () => {
     const world = createWorld();
     const found: NewCard = accepted();
@@ -177,6 +205,14 @@ describe('restocking', () => {
       userAgent: 'test', fetch: answer({ query: { pages }, continue: { clcontinue: '20|Berlin' } }),
     });
     expect(batch.accepted.map((entry) => entry.id)).toEqual([10]);
+  });
+  it('drops pages that only look unused because the list of uses was cut off', async () => {
+    // Uses come in order of file name, so everything from the cut on is unknown.
+    const pages = ['File:B two.jpg', 'File:A one.jpg', 'File:B zoo.jpg', 'File:B_two hundred.jpg', 'File:É.jpg'].map((title, id) => page({ pageid: id + 1, title }));
+    const batch = await runSearch(veinSearch('longago', 'Autochromes', true), {
+      userAgent: 'test', fetch: answer({ query: { pages }, continue: { gucontinue: 'B_two.jpg|enwiki|1234' } }),
+    });
+    expect(batch.accepted.map((entry) => entry.title)).toEqual(['File:A one.jpg']);
   });
   it('identifies itself, varies the request, and backs off when told to', async () => {
     const urls: string[] = [];

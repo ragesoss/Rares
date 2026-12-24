@@ -45,7 +45,7 @@ export function friendPack(ctx: Context, player: PlayerRow, id: string): FriendP
   }
   const keepers = ctx.db.all<{ id: string; name: string; kept_id: number }>(
     `SELECT p.id, p.name, k.kept_id FROM packs k JOIN players p ON p.id = k.player_id
-     WHERE (k.id = ?1 OR k.origin = ?1) AND k.kept_id IS NOT NULL ORDER BY k.played_at LIMIT 200`, pack.id,
+     WHERE (k.id = ?1 OR k.origin = ?1) AND k.kept_id IS NOT NULL AND p.gone = 0 ORDER BY k.played_at LIMIT 200`, pack.id,
   );
   return {
     id: pack.id,

@@ -1,4 +1,5 @@
 import { type Context as Http, Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { secureHeaders } from 'hono/secure-headers';
 import { PACK_SIZE, isChoiceList, isReaction } from '../shared/rules.ts';
@@ -14,7 +15,7 @@ import { friendPack, playFriendPack } from './friends.ts';
 import { dealTable, playPack, redeal, swapPack } from './packs.ts';
 import { dailyFeed, metaFor, renderShell } from './pages.ts';
 import {
-  adoptWikimedia, authenticate, binder, createLink, feed, forget, leaders, me, profile, redeemLink, register, rename, setTopFive, signOut,
+  adoptWikimedia, authenticate, binder, createLink, feed, forget, goByOwnName, leaders, me, profile, redeemLink, register, rename, setTopFive, signOut,
 } from './players.ts';
 
 /** Where a browser keeps its session. Cookies on the web; the in-browser preview supplies its own. */
@@ -51,6 +52,7 @@ export function createApp(options: AppOptions): Hono {
   const allow = createLimiter(ctx.now);
   const origin = (c: Http) => options.publicUrl?.replace(/\/$/, '') ?? new URL(c.req.url).origin;
   const isHttps = (c: Http) => origin(c).startsWith('https:');
+  const address = (c: Http) => options.clientAddress?.(c) ?? 'unknown';
   const cookie = (c: Http) => ({ httpOnly: true, sameSite: 'Lax', secure: isHttps(c), path: '/' }) as const;
   const sessions: Sessions = options.sessions ?? {
     read: (c) => getCookie(c, COOKIE),
@@ -100,6 +102,8 @@ export function createApp(options: AppOptions): Hono {
     }),
   );
 
+  app.use('/api/*', bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: 'size', message: 'That request was far too big.' }, 413) }));
+
   // Browsers say where a request came from; anything that changes state must come from us.
   app.use('/api/*', async (c, next) => {
     const from = c.req.header('origin');
@@ -114,10 +118,14 @@ export function createApp(options: AppOptions): Hono {
 
   app.get('/api/table', async (c) => {
     let player = await current(c);
-    if (!player) {
-      const address = options.clientAddress?.(c);
-      if (address && !allow(`join:${address}`, 300, 3_600_000)) {
-        throw new GameError(429, 'crowd', 'A lot of new players just arrived from your network. Try again in an hour.');
+    if (player) {
+      // Browsers throw old cookies away, however often they were used. This starts the year again.
+      sessions.write(c, sessions.read(c)!);
+    } else {
+      // Every new player is dealt fifteen cards. A room full of people is welcome; a script gets a trickle.
+      const from = address(c);
+      if (from !== 'unknown' && !(allow(`joining:${from}`, 100, 300_000) && allow(`join:${from}`, 300, 3_600_000))) {
+        throw new GameError(429, 'crowd', 'A lot of new players just arrived from your network. Try again in a while.');
       }
       const session = await register(ctx);
       sessions.write(c, session.token);
@@ -208,14 +216,19 @@ export function createApp(options: AppOptions): Hono {
     rename(ctx, player);
     return c.json(me(ctx, player.id));
   });
+  app.post('/api/me/name/wikimedia', async (c) => {
+    const player = await required(c);
+    goByOwnName(ctx, player);
+    return c.json(me(ctx, player.id));
+  });
   app.post('/api/me/link', async (c) => {
     const token = await createLink(ctx, await required(c));
     return c.json({ url: `${origin(c)}/binder#link=${token}`, token });
   });
   app.post('/api/link', async (c) => {
-    const { token } = await readObject(c);
-    if (!allow(`link:${options.clientAddress?.(c) ?? 'all'}`, 20, 600_000)) throw new GameError(429, 'slow', 'Too many tries. Wait ten minutes.');
-    const session = await redeemLink(ctx, String(token), await current(c));
+    const { token, sure } = await readObject(c);
+    if (!allow(`link:${address(c)}`, 20, 600_000)) throw new GameError(429, 'slow', 'Too many tries. Wait ten minutes.');
+    const session = await redeemLink(ctx, String(token), await current(c), sure === true);
     sessions.write(c, session.token);
     return c.json(table(c, session.player));
   });
@@ -258,7 +271,7 @@ export function createApp(options: AppOptions): Hono {
   app.get('/data/:name{[a-z]+\\.csv}', (c) => {
     const name = c.req.param('name').replace(/\.csv$/, '');
     // Each one reads a whole table, so nobody needs it every second.
-    if (!allow(`data:${options.clientAddress?.(c) ?? 'all'}`, 30, 600_000)) throw new GameError(429, 'slow', 'That’s a lot of downloads. Wait ten minutes.');
+    if (!allow(`data:${address(c)}`, 30, 600_000)) throw new GameError(429, 'slow', 'That’s a lot of downloads. Wait ten minutes.');
     const body = exportCsv(ctx, name);
     if (!body) return c.notFound();
     return c.body(body, 200, {
@@ -278,7 +291,7 @@ export function createApp(options: AppOptions): Hono {
 
   app.use('/api/admin/*', async (c, next) => {
     const given = c.req.header('authorization')?.replace(/^Bearer /, '') ?? '';
-    if (!allow('admin', 60, 60_000)) throw new GameError(429, 'slow', 'Too many tries. Wait a minute.');
+    if (!allow(`admin:${address(c)}`, 60, 60_000)) throw new GameError(429, 'slow', 'Too many tries. Wait a minute.');
     if (!options.adminToken || !(await sameSecret(given, options.adminToken))) {
       throw new GameError(403, 'admin', 'That token doesn’t open this door.');
     }

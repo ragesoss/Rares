@@ -1,11 +1,11 @@
 /** Everything that looks at cards from the outside: the gallery, card pages, totals and exports. */
-import { TIERS, TIER, type Reaction, isReaction } from '../shared/rules.ts';
+import { TIERS, TIER, type Reaction, dayOf, dayStart, isReaction, tierName } from '../shared/rules.ts';
 import { isTheme } from '../shared/themes.ts';
 import type { CardStory, GalleryPage, Stats } from '../shared/types.ts';
 import { CARD_COLUMNS, CARD_FROM, type CardWithFinder, loadCards, toCard } from './cards.ts';
 import { type Context, GameError } from './context.ts';
-import { replaceInDaily } from './daily.ts';
-import type { CardRow, PlayerRow, SqlValue } from './db.ts';
+import { leaveDaily } from './daily.ts';
+import { type CardRow, type PlayerRow, type SqlValue, transaction } from './db.ts';
 
 export interface GalleryQuery {
   /** Only cards nobody on Wikimedia seems to have noticed: no badge, and not used in any article. */
@@ -20,7 +20,8 @@ export interface GalleryQuery {
 const PAGE = 36;
 
 export function gallery(ctx: Context, query: GalleryQuery): GalleryPage {
-  const where = [`c.tier >= ?`, `c.state NOT IN ('pulled', 'control', 'daily')`];
+  // "tier > 0" looks redundant, but it is what lets SQLite use the index made for this page.
+  const where = ['c.tier > 0', 'c.tier >= ?', `c.state NOT IN ('pulled', 'control', 'daily')`];
   const params: SqlValue[] = [query.tier && query.tier > 0 ? Math.min(query.tier, TIER.mythic) : TIER.rare];
   if (query.tier) {
     where.push('c.tier <= ?');
@@ -143,8 +144,12 @@ export function report(ctx: Context, player: PlayerRow, cardId: number, reason: 
 
 /** Out of play, and out of today's Daily Five if it was in there. */
 export function pull(ctx: Context, cardId: number): void {
-  ctx.db.run(`UPDATE cards SET state = 'pulled', held_by = NULL WHERE id = ?`, cardId);
-  replaceInDaily(ctx, cardId);
+  transaction(ctx.db, () => {
+    const before = leaveDaily(ctx, cardId);
+    ctx.db.run(
+      `UPDATE cards SET pulled_from = COALESCE(?, state), state = 'pulled', held_by = NULL WHERE id = ? AND state != 'pulled'`, before, cardId,
+    );
+  });
 }
 
 export interface ReviewItem {
@@ -166,13 +171,11 @@ export function reviewQueue(ctx: Context): ReviewItem[] {
 }
 
 export function resolveReport(ctx: Context, cardId: number, verdict: 'restore' | 'remove'): void {
-  const card = loadCards(ctx, [cardId])[0];
-  if (!card) throw new GameError(404, 'card', 'There is no card here.');
+  if (loadCards(ctx, [cardId]).length === 0) throw new GameError(404, 'card', 'There is no card here.');
   if (verdict === 'restore') {
-    const state =
-      card.tier === TIER.mythic ? 'crowned' : card.tier === TIER.legendary ? 'final'
-      : card.badge === 'featured' && card.tier === 0 ? 'control' : 'pool';
-    ctx.db.run('UPDATE cards SET state = ?, cleared = 1 WHERE id = ?', state, cardId);
+    ctx.db.run(
+      `UPDATE cards SET cleared = 1, state = CASE state WHEN 'pulled' THEN COALESCE(pulled_from, 'out') ELSE state END WHERE id = ?`, cardId,
+    );
   } else {
     pull(ctx, cardId);
   }
@@ -186,82 +189,98 @@ const csvCell = (value: unknown): string => {
   return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 const csvRow = (values: unknown[]) => `${values.map(csvCell).join(',')}\n`;
-const dayIn = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 interface Export {
   columns: string[];
-  page(ctx: Context, after: number): { rows: unknown[][]; last: number } | null;
+  /** Rows, a page at a time. Every page is one short read, so other people's turns fit in between. */
+  pages(ctx: Context): Generator<unknown[][], void>;
 }
 
-const CHUNK = 2_000;
-
-interface DuelRow {
-  id: number;
+interface FinishedPack {
+  id: string;
   day: string | null;
-  round: number;
-  champion: number;
-  challenger: number;
-  winner: number;
-  ms: number;
+  origin: string | null;
+  kept_id: number | null;
+  reaction: string | null;
   counted: number;
-  at: number;
 }
+
+const DAY = 86_400_000;
 
 /**
- * Nobody appears in these files, not even as a code. Finders are credited by name on card pages, so
- * any code that stayed the same from pack to pack would tie a public name to everything they chose.
+ * Every pack played before today, a day at a time and shuffled within the day, because their ids are
+ * random. Card pages say who kept a card and when, so packs in the order they were played would lead
+ * from each of those to the ones its player opened just before and after.
  */
+function* finishedPacks(ctx: Context): Generator<{ day: string; packs: FinishedPack[] }, void> {
+  const first = ctx.db.get<{ day: number | null }>('SELECT MIN(played_at / 86400000) AS day FROM packs')!.day;
+  if (first === null) return;
+  for (let day = first; day < Math.floor(ctx.now() / DAY); day++) {
+    for (let after = ''; ; ) {
+      const packs = ctx.db.all<FinishedPack>(
+        `SELECT k.id, k.day, k.origin, k.kept_id, k.reaction, k.counted FROM packs k JOIN players p ON p.id = k.player_id
+         WHERE k.played_at / 86400000 = ? AND k.id > ? AND p.simulated = 0 ORDER BY k.id LIMIT 500`, day, after,
+      );
+      if (packs.length === 0) break;
+      after = packs.at(-1)!.id;
+      yield { day: dayOf(day * DAY), packs };
+    }
+  }
+}
+
+/** Nobody is named in these files, not even by a code. See "The data" in the README for what that does and doesn't hide. */
 const EXPORTS: Record<string, Export> = {
   duels: {
-    columns: ['duel', 'day', 'pack', 'round', 'champion', 'challenger', 'winner', 'ms', 'daily', 'shared', 'counted'],
-    page(ctx, after) {
-      const rows = ctx.db.all<DuelRow & { shared: number }>(
-        `SELECT d.*, k.origin IS NOT NULL AS shared FROM duels d JOIN packs k ON k.id = d.pack_id
-         JOIN players p ON p.id = d.player_id WHERE d.id > ? AND p.simulated = 0 ORDER BY d.id LIMIT ${CHUNK}`, after,
-      );
-      if (rows.length === 0) return null;
-      return {
-        last: rows.at(-1)!.id,
-        rows: rows.map((d) => [
-          // A pack goes by the number of its first duel. Its real id is in links people send each other.
-          d.id, dayIn(d.at), d.id - d.round + 1, d.round, `M${d.champion}`, `M${d.challenger}`, `M${d.winner}`, d.ms,
-          d.day ? 1 : 0, d.shared, d.counted,
-        ]),
-      };
+    columns: ['day', 'pack', 'round', 'champion', 'challenger', 'winner', 'ms', 'kept', 'daily', 'shared', 'counted'],
+    *pages(ctx) {
+      // A pack's real id is in the links people send each other, so here it is just a number.
+      let number = 0;
+      for (const { day, packs } of finishedPacks(ctx)) {
+        const known = new Map(packs.map((pack) => [pack.id, { ...pack, number: ++number }]));
+        yield ctx.db
+          .all<{ pack_id: string; round: number; champion: number; challenger: number; winner: number; ms: number }>(
+            'SELECT * FROM duels WHERE pack_id IN (SELECT value FROM json_each(?)) ORDER BY pack_id, round', JSON.stringify([...known.keys()]),
+          )
+          .map((duel) => {
+            const pack = known.get(duel.pack_id)!;
+            return [
+              day, pack.number, duel.round, `M${duel.champion}`, `M${duel.challenger}`, `M${duel.winner}`, duel.ms,
+              pack.kept_id === null ? 0 : 1, pack.day ? 1 : 0, pack.origin ? 1 : 0, pack.counted,
+            ];
+          });
+      }
+    },
+  },
+  reactions: {
+    columns: ['day', 'mid', 'reaction'],
+    *pages(ctx) {
+      for (const { day, packs } of finishedPacks(ctx)) {
+        yield packs.filter((pack) => pack.counted && pack.kept_id && pack.reaction).map((pack) => [day, `M${pack.kept_id}`, pack.reaction]);
+      }
     },
   },
   cards: {
     columns: ['mid', 'file', 'tier', 'reached', 'suit', 'wins', 'losses', 'badge', 'used', 'theme', 'category'],
-    page(ctx, after) {
-      const rows = ctx.db.all<CardRow & { wins: number; losses: number }>(
-        `SELECT c.*,
-           (SELECT COUNT(*) FROM duels d WHERE (d.champion = c.id OR d.challenger = c.id) AND d.winner = c.id AND d.counted = 1) AS wins,
-           (SELECT COUNT(*) FROM duels d WHERE (d.champion = c.id OR d.challenger = c.id) AND d.winner != c.id AND d.counted = 1) AS losses
-         FROM cards c WHERE c.id > ? AND c.state NOT IN ('pulled', 'daily') AND (c.tier > 0 OR c.state = 'out')
-         ORDER BY c.id LIMIT ${CHUNK}`, after,
-      );
-      if (rows.length === 0) return null;
-      return {
-        last: rows.at(-1)!.id,
-        rows: rows.map((c) => [
-          `M${c.id}`, c.title, TIERS[c.tier]?.name, c.tier_at && dayIn(c.tier_at), c.suit, c.wins, c.losses, c.badge, c.used, c.theme, c.vein,
-        ]),
-      };
-    },
-  },
-  reactions: {
-    columns: ['mid', 'reaction', 'tier', 'day'],
-    page(ctx, after) {
-      // A page is a run of whole cards, however many times each was kept.
-      const { last } = ctx.db.get<{ last: number | null }>(
-        `SELECT MAX(card_id) AS last FROM (SELECT card_id FROM keeps WHERE card_id > ? ORDER BY card_id LIMIT ${CHUNK})`, after,
-      )!;
-      if (last === null) return null;
-      const rows = ctx.db.all<{ card_id: number; reaction: string; basis: number; at: number }>(
-        `SELECT k.card_id, k.reaction, k.basis, k.at FROM keeps k JOIN players p ON p.id = k.player_id
-         WHERE k.card_id > ? AND k.card_id <= ? AND p.simulated = 0 ORDER BY k.card_id, k.at`, after, last,
-      );
-      return { last, rows: rows.map((k) => [`M${k.card_id}`, k.reaction, TIERS[k.basis]?.name, dayIn(k.at)]) };
+    *pages(ctx) {
+      const midnight = dayStart(dayOf(ctx.now()));
+      for (let after = 0; ; ) {
+        const cards = ctx.db.all<CardRow & { reached: number | null; climbed: number | null; duels: number; wins: number }>(
+          `SELECT c.*,
+             (SELECT MAX(tier) FROM climbs WHERE card_id = c.id AND at < ?) AS reached,
+             (SELECT MAX(at) FROM climbs WHERE card_id = c.id AND at < ?) AS climbed,
+             (SELECT COUNT(*) FROM duels WHERE (champion = c.id OR challenger = c.id) AND counted = 1 AND at < ?) AS duels,
+             (SELECT COUNT(*) FROM duels WHERE (champion = c.id OR challenger = c.id) AND winner = c.id AND counted = 1 AND at < ?) AS wins
+           FROM cards c WHERE c.id > ? ORDER BY c.id LIMIT 200`, midnight, midnight, midnight, midnight, after,
+        );
+        if (cards.length === 0) return;
+        after = cards.at(-1)!.id;
+        yield cards
+          .filter((card) => card.duels > 0 && card.state !== 'pulled' && card.state !== 'daily')
+          .map((card) => [
+            `M${card.id}`, card.title, tierName(card.reached ?? TIER.common), card.climbed && dayOf(card.climbed), card.suit,
+            card.wins, card.duels - card.wins, card.badge, card.used, card.theme, card.vein,
+          ]);
+      }
     },
   },
 };
@@ -271,19 +290,18 @@ export function exportCsv(ctx: Context, name: string): ReadableStream<Uint8Array
   // Simulated picks are nobody's opinion, so a demo has no data to give.
   if (!source || ctx.demo) return null;
   const encoder = new TextEncoder();
-  let after = 0;
-  let started = false;
+  const pages = source.pages(ctx);
   return new ReadableStream({
-    pull(controller) {
-      if (!started) {
-        started = true;
-        controller.enqueue(encoder.encode(csvRow(source.columns)));
-        return;
+    start: (controller) => controller.enqueue(encoder.encode(csvRow(source.columns))),
+    async pull(controller) {
+      for (;;) {
+        // The whole game runs in this one process. Let whatever else is waiting go first.
+        await new Promise((next) => setTimeout(next));
+        const { value: rows, done } = pages.next();
+        if (done || !rows) return controller.close();
+        if (rows.length > 0) return controller.enqueue(encoder.encode(rows.map(csvRow).join('')));
       }
-      const page = source.page(ctx, after);
-      if (!page) return controller.close();
-      after = page.last;
-      controller.enqueue(encoder.encode(page.rows.map(csvRow).join('')));
     },
+    cancel: () => void pages.return(),
   });
 }

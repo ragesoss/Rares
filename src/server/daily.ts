@@ -90,33 +90,40 @@ function open(ctx: Context, day: string): DailyRow | null {
   return db.get<DailyRow>('SELECT * FROM dailies WHERE day = ?', day)!;
 }
 
-/** A picture in today's five was pulled from play. Another takes its place; votes for the other four stand. */
-export function replaceInDaily(ctx: Context, cardId: number): void {
+/**
+ * A picture is being pulled from play. If it is in today's five, another takes its place, and votes for
+ * the other four stand. Returns what the card was before today picked it, or null if today didn't.
+ */
+export function leaveDaily(ctx: Context, cardId: number): CardState | null {
   const { db } = ctx;
   const row = rollOver(ctx);
   const ids = row ? parseIds(row.cards) : [];
-  if (!row || !ids.includes(cardId)) return;
-  transaction(db, () => {
+  if (!row || !ids.includes(cardId)) return null;
+  return transaction(db, () => {
+    const { [cardId]: before, ...was } = JSON.parse(row.was) as Record<string, CardState>;
     const others = loadCards(ctx, ids.filter((id) => id !== cardId));
     const substitute = fill(ctx, [...others])[others.length];
     // With nothing left to put in, the day has no pack: dailyState won't show one with a pulled picture.
-    if (!substitute) return;
-    const { [cardId]: _, ...was } = JSON.parse(row.was) as Record<string, CardState>;
-    db.run(
-      'UPDATE dailies SET cards = ?, was = ? WHERE day = ?',
-      JSON.stringify(ids.map((id) => (id === cardId ? substitute.id : id))), JSON.stringify({ ...was, [substitute.id]: substitute.state }), row.day,
-    );
-    db.run(`UPDATE cards SET state = 'daily' WHERE id = ?`, substitute.id);
+    if (substitute) {
+      db.run(
+        'UPDATE dailies SET cards = ?, was = ? WHERE day = ?',
+        JSON.stringify(ids.map((id) => (id === cardId ? substitute.id : id))), JSON.stringify({ ...was, [substitute.id]: substitute.state }), row.day,
+      );
+      db.run(`UPDATE cards SET state = 'daily' WHERE id = ?`, substitute.id);
+    }
+    return before ?? null;
   });
 }
 
 /** Votes for a card by the person who found it are recorded but never decide anything. */
 const FAIR = `p.counted = 1 AND p.player_id != COALESCE((SELECT finder_id FROM cards WHERE id = p.kept_id), '')`;
 
-function tally(ctx: Context, row: DailyRow): { plays: number; keeps: Map<number, number> } {
+/** Count the votes for these cards. Any for a picture that has since been pulled went nowhere. */
+function tally(ctx: Context, day: string, cards: readonly CardRow[]): { plays: number; keeps: Map<number, number> } {
   const rows = ctx.db.all<{ kept_id: number; keeps: number }>(
-    `SELECT p.kept_id, COUNT(*) AS keeps FROM packs p WHERE p.day = ? AND p.kept_id IS NOT NULL AND ${FAIR} GROUP BY p.kept_id`,
-    row.day,
+    `SELECT p.kept_id, COUNT(*) AS keeps FROM packs p
+     WHERE p.day = ? AND p.kept_id IN (SELECT value FROM json_each(?)) AND ${FAIR} GROUP BY p.kept_id`,
+    day, JSON.stringify(cards.map((card) => card.id)),
   );
   const keeps = new Map(rows.map((entry) => [entry.kept_id, entry.keeps]));
   return { plays: rows.reduce((sum, entry) => sum + entry.keeps, 0), keeps };
@@ -124,12 +131,11 @@ function tally(ctx: Context, row: DailyRow): { plays: number; keeps: Map<number,
 
 function close(ctx: Context, row: DailyRow): void {
   const { db } = ctx;
-  const ids = parseIds(row.cards);
   const was = JSON.parse(row.was) as Record<string, CardState>;
-  const { plays, keeps } = tally(ctx, row);
+  const standing = loadCards(ctx, parseIds(row.cards)).filter((card) => card.state === 'daily');
+  const { plays, keeps } = tally(ctx, row.day, standing);
   const wins = (id: number) =>
     db.get<{ wins: number }>('SELECT COUNT(*) AS wins FROM duels WHERE day = ? AND winner = ? AND counted = 1', row.day, id)!.wins;
-  const standing = loadCards(ctx, ids).filter((card) => card.state === 'daily');
   const winner =
     plays >= MIN_DAILY_PLAYS
       ? standing.toSorted((a, b) => (keeps.get(b.id) ?? 0) - (keeps.get(a.id) ?? 0) || wins(b.id) - wins(a.id) || a.id - b.id)[0]
@@ -214,8 +220,8 @@ export function dailyResult(ctx: Context, player: PlayerRow | null, day: string)
   const mine = player ? playOf(ctx, player.id, day) : undefined;
   if (!mine && !row.closed) throw new GameError(403, 'unplayed', 'Play today’s Daily Five to see how it is going.');
 
-  const { plays, keeps } = tally(ctx, row);
-  const ids = parseIds(row.cards);
+  const cards = loadCards(ctx, parseIds(row.cards)).filter((card) => card.state !== 'pulled');
+  const { plays, keeps } = tally(ctx, day, cards);
   const agreement = (winner: number, loser: number): number | null => {
     const votes = ctx.db.all<{ winner: number; votes: number }>(
       `SELECT winner, COUNT(*) AS votes FROM duels
@@ -235,7 +241,7 @@ export function dailyResult(ctx: Context, player: PlayerRow | null, day: string)
     day,
     closed: row.closed === 1,
     plays,
-    cards: loadCards(ctx, ids).filter((card) => card.state !== 'pulled').map((card) => ({
+    cards: cards.map((card) => ({
       card: toCard(ctx, card),
       keeps: keeps.get(card.id) ?? 0,
       share: plays === 0 ? 0 : (keeps.get(card.id) ?? 0) / plays,

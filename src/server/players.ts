@@ -49,16 +49,17 @@ export const playerById = (ctx: Context, id: string): PlayerRow | undefined =>
 const nameTaken = (ctx: Context, name: string) =>
   ctx.db.get('SELECT 1 FROM players WHERE name = ?', name) !== undefined;
 
-/** Record points as they are earned. Unseen events become the "while you were away" feed. */
+/** Record points as they are earned. Unseen events become the "while you were away" feed. Nothing sticks to a player who has left. */
 export function award(
   ctx: Context, playerId: string, kind: 'keep' | FeedEvent['kind'], cardId: number, tier: number, points: number, seen: boolean,
   friend: { by: string; pack: string } | null = null,
 ): void {
+  const { changes } = ctx.db.run('UPDATE players SET points = points + ? WHERE id = ? AND gone = 0', points, playerId);
+  if (changes === 0) return;
   ctx.db.run(
     'INSERT INTO events (player_id, kind, card_id, tier, points, seen, by_id, pack_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     playerId, kind, cardId, tier, points, seen ? 1 : 0, friend?.by ?? null, friend?.pack ?? null, ctx.now(),
   );
-  ctx.db.run('UPDATE players SET points = points + ? WHERE id = ?', points, playerId);
 }
 
 /** A streak survives until a whole day passes without a Daily Five. */
@@ -77,6 +78,7 @@ export function me(ctx: Context, id: string): Me {
     id: player.id,
     name: player.name,
     wikimedia: player.wm_name,
+    ownName: player.own_name === 1,
     points: player.points,
     packs: player.packs,
     kept,
@@ -87,10 +89,22 @@ export function me(ctx: Context, id: string): Me {
   };
 }
 
+/** Another made-up name. */
 export function rename(ctx: Context, player: PlayerRow): string {
-  if (player.wm_id) throw new GameError(400, 'linked', 'Your name comes from your Wikimedia account.');
   const name = inventName(ctx.random, (candidate) => nameTaken(ctx, candidate));
-  ctx.db.run('UPDATE players SET name = ? WHERE id = ?', name, player.id);
+  ctx.db.run('UPDATE players SET name = ?, own_name = 0 WHERE id = ?', name, player.id);
+  return name;
+}
+
+/**
+ * Go by a Wikimedia username. Never without being asked: a name on a card also says, to anyone who
+ * looks it up in the open data, which pictures that player turned down for it.
+ */
+export function goByOwnName(ctx: Context, player: PlayerRow): string {
+  if (!player.wm_name) throw new GameError(400, 'unlinked', 'Sign in with Wikimedia first.');
+  let name = player.wm_name;
+  while (ctx.db.get('SELECT 1 FROM players WHERE name = ? AND id != ?', name, player.id)) name += ' (Wikimedia)';
+  ctx.db.run('UPDATE players SET name = ?, own_name = 1 WHERE id = ?', name, player.id);
   return name;
 }
 
@@ -164,16 +178,16 @@ export function profile(ctx: Context, id: string): Profile {
             COALESCE(SUM(tier >= 2), 0) AS won
      FROM cards WHERE finder_id = ? AND state != 'pulled'`, id,
   )!;
+  // Whatever is in today's Daily Five stays a secret until it closes, here and on the leaderboard.
   const cards = (order: string, limit: number) =>
     ctx.db
       .all<CardWithFinder>(
         `SELECT ${CARD_COLUMNS} FROM ${CARD_FROM} JOIN keeps k ON k.card_id = c.id
-         WHERE k.player_id = ? AND c.state != 'pulled' ${order} LIMIT ${limit}`, id,
+         WHERE k.player_id = ? AND c.state NOT IN ('pulled', 'daily') ${order} LIMIT ${limit}`, id,
       )
       .map((row) => toCard(ctx, row));
   return {
     player: { id, name: player.name },
-    wikimedia: player.wm_name,
     joined: player.created_at,
     points: player.points,
     packs: player.packs,
@@ -202,7 +216,7 @@ export function leaders(ctx: Context, span: 'week' | 'all'): Leader[] {
         );
   return rows.map((row) => {
     const best = ctx.db.get<CardWithFinder>(
-      `SELECT ${CARD_COLUMNS} FROM ${CARD_FROM} WHERE c.finder_id = ? AND c.state != 'pulled' ORDER BY c.tier DESC, c.tier_at DESC LIMIT 1`,
+      `SELECT ${CARD_COLUMNS} FROM ${CARD_FROM} WHERE c.finder_id = ? AND c.state NOT IN ('pulled', 'daily') ORDER BY c.tier DESC, c.tier_at DESC LIMIT 1`,
       row.id,
     );
     return { player: { id: row.id, name: row.name }, points: row.points, best: best ? toCard(ctx, best) : null };
@@ -218,15 +232,31 @@ export async function createLink(ctx: Context, player: PlayerRow): Promise<strin
   return token;
 }
 
-/** Redeem a link: whatever this device had is folded into the linked player. */
-export async function redeemLink(ctx: Context, token: string, current: PlayerRow | null): Promise<Session> {
+/**
+ * Open a link: whatever this device had is folded into the linked player. That can't be undone, and
+ * anybody can send a link, so a player with something to lose is asked first. Asking doesn't use it up.
+ */
+export async function redeemLink(ctx: Context, token: string, current: PlayerRow | null, sure = false): Promise<Session> {
   const hash = await sha256(token);
-  const link = ctx.db.get<{ player_id: string; expires_at: number }>('SELECT * FROM links WHERE token = ?', hash);
+  const link = ctx.db.get<{ player_id: string; name: string; expires_at: number }>(
+    'SELECT l.player_id, l.expires_at, p.name FROM links l JOIN players p ON p.id = l.player_id WHERE l.token = ?', hash,
+  );
   if (!link || link.expires_at < ctx.now()) {
     throw new GameError(404, 'link', 'That link has expired. Make a new one from the other device.');
   }
+  if (current?.id === link.player_id) {
+    throw new GameError(409, 'same', 'This binder is already open here. Use the link on your other device.');
+  }
+  if (current && !sure) {
+    const { kept, wikimedia } = me(ctx, current.id);
+    const what = kept === 1 ? 'The card you’ve kept here goes' : `The ${kept} cards you’ve kept here go`;
+    if (wikimedia) {
+      throw new GameError(409, 'confirm', `This link opens the binder of ${link.name}. Yours stays where it is, and comes back when you sign in with Wikimedia again.`);
+    }
+    if (kept > 0) throw new GameError(409, 'confirm', `This link opens the binder of ${link.name}. ${what} into it, and you can’t take them out again.`);
+  }
   ctx.db.run('DELETE FROM links WHERE token = ?', hash);
-  if (current && current.id !== link.player_id && !current.wm_id) mergePlayers(ctx, current.id, link.player_id);
+  if (current && !current.wm_id) mergePlayers(ctx, current.id, link.player_id);
   return startSession(ctx, link.player_id);
 }
 
@@ -235,90 +265,97 @@ export async function adoptWikimedia(
   ctx: Context, current: PlayerRow | null, account: { sub: string; username: string },
 ): Promise<Session> {
   const existing = ctx.db.get<PlayerRow>('SELECT * FROM players WHERE wm_id = ?', account.sub);
-  if (existing) {
-    if (current && current.id !== existing.id && !current.wm_id) mergePlayers(ctx, current.id, existing.id);
-    nameAfter(ctx, existing.id, account.username);
-    return startSession(ctx, existing.id);
-  }
-  const base = current && !current.wm_id ? current : (await register(ctx)).player;
-  ctx.db.run('UPDATE players SET wm_id = ?, wm_name = ? WHERE id = ?', account.sub, account.username, base.id);
-  nameAfter(ctx, base.id, account.username);
-  return startSession(ctx, base.id);
+  if (existing && current && current.id !== existing.id && !current.wm_id) mergePlayers(ctx, current.id, existing.id);
+  const { id } = existing ?? (current && !current.wm_id ? current : (await register(ctx)).player);
+  ctx.db.run('UPDATE players SET wm_id = ?, wm_name = ? WHERE id = ?', account.sub, account.username, id);
+  // Usernames change. Keep up, for a player who goes by theirs.
+  const player = playerById(ctx, id)!;
+  if (player.own_name) goByOwnName(ctx, player);
+  return startSession(ctx, id);
 }
 
-function nameAfter(ctx: Context, id: string, username: string): void {
-  const clash = ctx.db.get('SELECT 1 FROM players WHERE name = ? AND id != ?', username, id);
-  ctx.db.run('UPDATE players SET name = ?, wm_name = ? WHERE id = ?', clash ? `${username} (Wikimedia)` : username, username, id);
-}
-
-/** Fold one player's history into another's, then remove the first. */
+/** Fold one player's history into another's, then remove the first. What both of them did counts once. */
 export function mergePlayers(ctx: Context, from: string, into: string): void {
   const { db } = ctx;
   transaction(db, () => {
-    for (const { id } of db.all<{ id: string }>('SELECT id FROM packs WHERE player_id = ? AND played_at IS NULL', from)) {
-      db.run('UPDATE cards SET held_by = NULL WHERE held_by = ?', id);
-      db.run('DELETE FROM packs WHERE id = ?', id);
-    }
-    // Slots would collide, and the destination's own top five wins.
-    db.run('UPDATE keeps SET slot = NULL WHERE player_id = ?', from);
-    for (const table of ['keeps', 'seen', 'reports']) {
-      db.run(`UPDATE OR IGNORE ${table} SET player_id = ? WHERE player_id = ?`, into, from);
-      db.run(`DELETE FROM ${table} WHERE player_id = ?`, from);
-    }
-    // Both may have played the same Daily Five; one play per person stands.
-    db.run(
-      `DELETE FROM duels WHERE player_id = ? AND day IN (SELECT day FROM packs WHERE player_id = ? AND day IS NOT NULL)`, from, into,
+    for (const { id } of db.all<{ id: string }>('SELECT id FROM packs WHERE player_id = ? AND played_at IS NULL', from)) dropPack(ctx, id);
+    // Both may have played the same Daily Five. One play per person stands, with what came of it.
+    const dailies = db.all<{ id: string; day: string; kept_id: number }>(
+      `SELECT id, day, kept_id FROM packs WHERE player_id = ? AND day IN (SELECT day FROM packs WHERE player_id = ? AND day IS NOT NULL)`, from, into,
     );
-    db.run(
-      `DELETE FROM packs WHERE player_id = ? AND day IN (SELECT day FROM packs WHERE player_id = ? AND day IS NOT NULL)`, from, into,
-    );
-    // The same goes for a pack passed between friends who turn out to be one person.
+    for (const { id, day, kept_id: kept } of dailies) {
+      dropPack(ctx, id);
+      const { changes } = db.run('DELETE FROM keeps WHERE player_id = ? AND card_id = ? AND day = ?', from, kept, day);
+      db.run(`DELETE FROM events WHERE player_id = ? AND card_id = ? AND (kind = 'daily' OR ?)`, from, kept, changes);
+    }
+    // So does one play of a pack passed between friends who turn out to be one person. They get to keep both cards.
     const copies = db.all<{ id: string }>(
       `SELECT id FROM packs WHERE player_id = ?1 AND origin IN
          (SELECT COALESCE(origin, id) FROM packs WHERE player_id = ?2)
        UNION SELECT id FROM packs WHERE player_id = ?2 AND origin IN (SELECT id FROM packs WHERE player_id = ?1)`, from, into,
     );
-    for (const { id } of copies) {
-      db.run('DELETE FROM duels WHERE pack_id = ?', id);
-      db.run('DELETE FROM packs WHERE id = ?', id);
+    for (const { id } of copies) dropPack(ctx, id);
+
+    // A card in both binders goes on scoring from when it was first kept.
+    db.run('UPDATE keeps SET slot = NULL WHERE player_id = ?', from);
+    const doubles = db.all<{ card_id: number; slot: number | null; later: string }>(
+      `SELECT a.card_id, b.slot, CASE WHEN a.at < b.at THEN b.player_id ELSE a.player_id END AS later
+       FROM keeps a JOIN keeps b ON b.card_id = a.card_id WHERE a.player_id = ? AND b.player_id = ?`, from, into,
+    );
+    for (const { card_id: card, slot, later } of doubles) {
+      db.run('DELETE FROM keeps WHERE player_id = ? AND card_id = ?', later, card);
+      db.run(`DELETE FROM events WHERE player_id = ? AND card_id = ? AND kind != 'friend'`, later, card);
+      db.run('UPDATE keeps SET slot = ? WHERE player_id IN (?, ?) AND card_id = ?', slot, from, into, card);
     }
-    db.run('UPDATE events SET by_id = ? WHERE by_id = ?', into, from);
-    for (const table of ['packs', 'duels', 'events', 'climbs', 'sessions']) {
+
+    for (const table of ['seen', 'reports']) {
+      db.run(`UPDATE OR IGNORE ${table} SET player_id = ? WHERE player_id = ?`, into, from);
+      db.run(`DELETE FROM ${table} WHERE player_id = ?`, from);
+    }
+    for (const table of ['keeps', 'packs', 'duels', 'events', 'climbs', 'sessions']) {
       db.run(`UPDATE ${table} SET player_id = ? WHERE player_id = ?`, into, from);
     }
+    db.run('UPDATE events SET by_id = ? WHERE by_id = ?', into, from);
+    db.run('DELETE FROM events WHERE by_id = player_id AND player_id = ?', into);
     db.run('UPDATE cards SET finder_id = ? WHERE finder_id = ?', into, from);
     db.run('DELETE FROM links WHERE player_id = ?', from);
+
+    const days = db.all<{ day: string }>('SELECT day FROM packs WHERE player_id = ? AND day IS NOT NULL ORDER BY day DESC', into).map((row) => row.day);
+    const gap = days.findIndex((day, index) => day !== addDays(days[0]!, -index));
     db.run(
-      `UPDATE players SET
+      `UPDATE players SET streak = ?, last_daily = ?,
+         last_played = MAX(last_played, (SELECT last_played FROM players WHERE id = ?)),
          packs = (SELECT COUNT(*) FROM packs WHERE player_id = players.id AND counted = 1 AND played_at IS NOT NULL AND day IS NULL),
-         points = (SELECT COALESCE(SUM(points), 0) FROM events WHERE player_id = players.id),
-         streak = MAX(streak, COALESCE((SELECT streak FROM players WHERE id = ?1), 0)),
-         last_daily = NULLIF(MAX(COALESCE(last_daily, ''), COALESCE((SELECT last_daily FROM players WHERE id = ?1), '')), '')
-       WHERE id = ?2`,
-      from, into,
+         points = (SELECT COALESCE(SUM(points), 0) FROM events WHERE player_id = players.id)
+       WHERE id = ?`,
+      gap < 0 ? days.length : gap, days[0] ?? null, from, into,
     );
     db.run('DELETE FROM players WHERE id = ?', from);
   });
+}
+
+/** Remove a pack altogether, played or not. Any cards it still holds go back in the box. */
+function dropPack(ctx: Context, id: string): void {
+  ctx.db.run('UPDATE cards SET held_by = NULL WHERE held_by = ?', id);
+  ctx.db.run('DELETE FROM duels WHERE pack_id = ?', id);
+  ctx.db.run('DELETE FROM packs WHERE id = ?', id);
 }
 
 export async function signOut(ctx: Context, token: string | undefined): Promise<void> {
   if (token) ctx.db.run('DELETE FROM sessions WHERE hash = ?', await sha256(token));
 }
 
-/** Erase a player. Their picks stay in the open data, detached from anything that says who made them. */
+/** Erase a player. Their picks stay in the open data, and their name comes off everything those could be matched to. */
 export function forget(ctx: Context, player: PlayerRow): void {
   const { db } = ctx;
   transaction(db, () => {
-    for (const { id } of db.all<{ id: string }>('SELECT id FROM packs WHERE player_id = ? AND played_at IS NULL', player.id)) {
-      db.run('UPDATE cards SET held_by = NULL WHERE held_by = ?', id);
-      db.run('DELETE FROM packs WHERE id = ?', id);
-    }
+    for (const { id } of db.all<{ id: string }>('SELECT id FROM packs WHERE player_id = ? AND played_at IS NULL', player.id)) dropPack(ctx, id);
     for (const table of ['sessions', 'links', 'keeps', 'events', 'seen']) db.run(`DELETE FROM ${table} WHERE player_id = ?`, player.id);
     db.run('UPDATE cards SET finder_id = NULL WHERE finder_id = ?', player.id);
     db.run('UPDATE climbs SET player_id = NULL WHERE player_id = ?', player.id);
     db.run('UPDATE events SET by_id = NULL WHERE by_id = ?', player.id);
     db.run(
-      `UPDATE players SET name = ?, wm_id = NULL, wm_name = NULL, points = 0, streak = 0, last_daily = NULL, gone = 1 WHERE id = ?`,
+      `UPDATE players SET name = ?, wm_id = NULL, wm_name = NULL, own_name = 0, points = 0, streak = 0, last_daily = NULL, gone = 1 WHERE id = ?`,
       `Former player ${randomId(8)}`, player.id,
     );
   });

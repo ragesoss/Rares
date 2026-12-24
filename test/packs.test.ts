@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { dealTable, playPack, redeal } from '../src/server/packs.ts';
-import { feed, me, tidy } from '../src/server/players.ts';
-import { report, resolveReport } from '../src/server/gallery.ts';
+import { feed, forget, me, tidy } from '../src/server/players.ts';
+import { pull, report, resolveReport } from '../src/server/gallery.ts';
 import { TABLE_SIZE } from '../src/shared/rules.ts';
 import { type World, card, choicesFor, createWorld, dealExactly, join, makeCard, playFor, reload, stockWorld } from './helpers.ts';
 import { addCards } from '../src/server/stock.ts';
@@ -60,25 +60,45 @@ describe('dealing', () => {
   describe('a pack left lying around', () => {
     const heldBy = (id: string) => world.db.get<{ held: number }>('SELECT COUNT(*) AS held FROM cards WHERE held_by = ?', id)!.held;
 
-    it('lends its cards to other people', async () => {
-      const [pack] = dealTable(world, await join(world));
-      world.advance(20 * 60_000);
-      dealTable(world, await join(world));
+    const someoneElse = async () => void dealTable(world, await join(world));
+    const regular = async () => {
+      const player = await join(world);
+      playFor(world, player, [1, 2, 3, 4, 5], 1);
+      return player;
+    };
+
+    it.each([
+      ['half an hour', regular, 30],
+      ['five minutes, if they have never played', () => join(world), 5],
+    ])('lends its cards to other people after %s', async (_, arrive, minutes) => {
+      const [pack] = dealTable(world, reload(world, await arrive()));
+      world.advance((minutes - 1) * 60_000);
+      await someoneElse();
       expect(heldBy(pack!.id)).toBe(5);
-      world.advance(20 * 60_000);
-      dealTable(world, await join(world));
+      world.advance(2 * 60_000);
+      await someoneElse();
       expect(heldBy(pack!.id)).toBe(0);
     });
 
-    it('stays put while its player keeps coming back to it', async () => {
-      const player = await join(world);
+    it.each([['a regular', regular, 20], ['a newcomer', () => join(world), 4]])('stays put while %s keeps coming back to it', async (_, arrive, minutes) => {
+      const player = reload(world, await arrive());
       const [pack] = dealTable(world, player);
       for (let i = 0; i < 5; i++) {
-        world.advance(20 * 60_000);
+        world.advance(minutes * 60_000);
         dealTable(world, player);
-        dealTable(world, await join(world));
+        await someoneElse();
       }
       expect(heldBy(pack!.id)).toBe(5);
+    });
+
+    it('is replaced if its player has met one of its cards somewhere else', async () => {
+      const player = await join(world);
+      const [pack] = dealTable(world, player);
+      world.db.run('INSERT INTO seen (player_id, card_id) VALUES (?, ?)', player.id, pack!.cards[2]!.id);
+      const after = dealTable(world, player);
+      expect(after).toHaveLength(TABLE_SIZE);
+      expect(after.map((entry) => entry.id)).not.toContain(pack!.id);
+      expect(heldBy(pack!.id)).toBe(0);
     });
 
     it('can still be played if nobody else took the card', async () => {
@@ -194,6 +214,14 @@ describe('climbing', () => {
     expect(feed(world, finder!)).toEqual([]);
   });
 
+  it('gives the credit to nobody else when the finder leaves', async () => {
+    const [finder] = await climbTo(1);
+    forget(world, finder!);
+    for (const id of [12, 13, 14, 15]) world.db.run('UPDATE cards SET tier = 1 WHERE id = ?', id);
+    playFor(world, await join(world), [1, 12, 13, 14, 15], 1);
+    expect(card(world, 1)).toMatchObject({ tier: 2, finder_id: null });
+  });
+
   it('lets losers keep the tier they earned', async () => {
     const player = await join(world);
     for (const id of [1, 2, 3, 4, 5]) world.db.run('UPDATE cards SET tier = 2 WHERE id = ?', id);
@@ -249,6 +277,15 @@ it('does not let anyone promote cards without looking', async () => {
   expect(me(world, player.id)).toMatchObject({ kept: 0, packs: 0 });
 });
 
+it('sees through two packs sent in together', async () => {
+  const player = await join(world);
+  const packs = [dealExactly(world, player, [1, 2, 3, 4, 5]), dealExactly(world, player, [6, 7, 8, 9, 10])];
+  world.advance(20_000);
+  // Both requests looked the player up before either was dealt with.
+  const outcomes = packs.map((pack) => playPack(world, player, pack.id, { choices: [0, 0, 0, 0], ms: [900, 900, 900, 900], reaction: 'funny' }).outcome);
+  expect(outcomes).toEqual(['found', 'rushed']);
+});
+
 describe('reports', () => {
   it('pull a card at once, even from a pack that is already on a table', async () => {
     const [player, reporter] = [await join(world), await join(world)];
@@ -269,6 +306,23 @@ describe('reports', () => {
     expect(report(world, await join(world), 1, 'sensitive').pulled).toBe(false);
     expect(report(world, await join(world), 1, 'sensitive').pulled).toBe(false);
     expect(report(world, await join(world), 1, 'sensitive').pulled).toBe(true);
+  });
+
+  it.each(['pool', 'out', 'final', 'crowned', 'control'])('put a card back where it was: %s', async (state) => {
+    world.db.run('UPDATE cards SET state = ?, tier = 2 WHERE id = 1', state);
+    report(world, await join(world), 1, 'scan');
+    expect(card(world, 1).state).toBe('pulled');
+    // Being told twice changes nothing.
+    pull(world, 1);
+    resolveReport(world, 1, 'restore');
+    expect(card(world, 1)).toMatchObject({ state, tier: 2 });
+  });
+
+  it('leave a card alone that was never pulled', async () => {
+    world.db.run(`UPDATE cards SET state = 'out', cleared = 1 WHERE id = 1`);
+    report(world, await join(world), 1, 'scan');
+    resolveReport(world, 1, 'restore');
+    expect(card(world, 1).state).toBe('out');
   });
 
   it('cannot be stuffed by one person', async () => {

@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { friendPack, playFriendPack } from '../src/server/friends.ts';
 import { exportCsv, report } from '../src/server/gallery.ts';
-import { dealTable } from '../src/server/packs.ts';
+import { dealTable, playPack } from '../src/server/packs.ts';
 import { binder, feed, forget, me, mergePlayers } from '../src/server/players.ts';
 import type { PackRow, PlayerRow } from '../src/server/db.ts';
 import type { Reaction } from '../src/shared/rules.ts';
-import { type World, card, choicesFor, createWorld, join, playFor, reload, stockWorld } from './helpers.ts';
+import { type World, card, choicesFor, createWorld, dealExactly, join, playFor, reload, stockWorld } from './helpers.ts';
 
 const FIVE = [1, 2, 3, 4, 5];
 let world: World;
@@ -108,6 +108,19 @@ describe('passing a pack on', () => {
     expect(me(world, sender.id).unseen).toBe(0);
   });
 
+  it('doesn’t let anyone judge a picture twice, there and at their own table', () => {
+    playFor(world, sender, FIVE, 2);
+    // Meanwhile the card has climbed into a pack that is waiting on the friend's own table.
+    const mine = dealExactly(world, friend, [2, 11, 12, 13, 14]);
+    world.db.run(`UPDATE cards SET tier = 1, held_by = ? WHERE id IN (2, 11, 12, 13, 14)`, mine.id);
+    world.db.run('UPDATE packs SET tier = 1 WHERE id = ?', mine.id);
+    open(friend, lastPack(sender), 2);
+    world.advance(20_000);
+    const play = { choices: choicesFor([2, 11, 12, 13, 14], 2), ms: [900, 900, 900, 900], reaction: 'funny' as const };
+    expect(() => playPack(world, reload(world, friend), mine.id, play)).toThrow(/judged that picture before/);
+    expect(card(world, 2)).toMatchObject({ tier: 1, held_by: null });
+  });
+
   it('leaves the friend’s own table alone', () => {
     playFor(world, sender, FIVE, 2);
     const table = dealTable(world, friend).map((pack) => pack.id);
@@ -141,6 +154,7 @@ describe('afterwards', () => {
     open(friend, pack, 4);
     forget(world, friend);
     expect(feed(world, sender)[0]!.by).toBeNull();
+    expect(friendPack(world, sender, pack).result!.cards.flatMap((entry) => entry.keepers).map((keeper) => keeper.id)).toEqual([sender.id]);
     forget(world, sender);
     expect(friendPack(world, sender, pack).from.name).toMatch(/^Former player/);
   });
@@ -148,8 +162,10 @@ describe('afterwards', () => {
   it('marks the duels in the open data', async () => {
     playFor(world, sender, FIVE, 2);
     open(friend, lastPack(sender), 4);
+    world.advance(86_400_000);
     const lines = (await new Response(exportCsv(world, 'duels')).text()).trim().split('\n').map((line) => line.split(','));
-    const shared = lines[0]!.indexOf('shared');
-    expect(lines.slice(1).map((line) => line[shared])).toEqual(['0', '0', '0', '0', '1', '1', '1', '1']);
+    const [shared, winner] = [lines[0]!.indexOf('shared'), lines[0]!.indexOf('winner')];
+    const last = lines.filter((line) => line[2] === '4');
+    expect(last.map((line) => [line[winner], line[shared]]).sort()).toEqual([['M2', '0'], ['M4', '1']]);
   });
 });

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { crowned, dailyResult, dailyState, playDaily, rollOver } from '../src/server/daily.ts';
-import { report } from '../src/server/gallery.ts';
-import { feed, me } from '../src/server/players.ts';
+import { gallery, report, resolveReport } from '../src/server/gallery.ts';
+import { feed, forget, leaders, me, profile, setTopFive } from '../src/server/players.ts';
 import { addCards } from '../src/server/stock.ts';
 import type { PlayerRow } from '../src/server/db.ts';
 import { DAILY_WIN_POINTS, dayOf } from '../src/shared/rules.ts';
@@ -81,11 +81,22 @@ describe('a picture pulled during the day', () => {
     await pull(1);
     const substitute = cardsToday().find((id) => id > 5)!;
     expect(card(world, substitute).state).toBe('daily');
-    expect(dailyResult(world, voters[0]!, today()).mine!.kept).toBe(1);
+    // All three picks were for a card that is out of the running, so nobody has voted for anything yet.
+    expect(dailyResult(world, voters[0]!, today())).toMatchObject({ plays: 0, mine: { kept: 1 } });
     world.advance(DAY);
     rollOver(world);
     expect(card(world, 1).state).toBe('pulled');
-    expect(crowned(world, 5).map((entry) => entry.card.id)).not.toContain(1);
+    expect(crowned(world, 5)).toEqual([]);
+    expect(card(world, substitute).tier).toBeLessThan(5);
+  });
+
+  it('goes back to waiting for its day if a reviewer says it was fine', async () => {
+    rollOver(world);
+    await pull(1);
+    resolveReport(world, 1, 'restore');
+    expect(card(world, 1)).toMatchObject({ state: 'final', tier: 4 });
+    // It isn't in two places at once.
+    expect(cardsToday()).not.toContain(1);
   });
 
   it('sends anyone halfway through it back to the new five', async () => {
@@ -107,6 +118,24 @@ describe('a picture pulled during the day', () => {
   });
 });
 
+it('keeps today’s five off everybody’s pages until it closes', async () => {
+  const player = await join(world);
+  for (const id of [1, 6]) {
+    world.db.run(`UPDATE cards SET tier = ?, finder_id = ? WHERE id = ?`, id === 1 ? 4 : 2, player.id, id);
+    world.db.run(`INSERT INTO keeps (player_id, card_id, reaction, basis, at) VALUES (?, ?, 'funny', 1, 0)`, player.id, id);
+  }
+  world.db.run('UPDATE players SET points = 5 WHERE id = ?', player.id);
+  setTopFive(world, player, [1, 6]);
+  const shown = () => {
+    const { top, best } = profile(world, player.id);
+    return [top, best, leaders(world, 'all').map((leader) => leader.best!), gallery(world, {}).cards].map((cards) => cards.map((entry) => entry.id));
+  };
+  expect(shown()).toMatchObject([[1, 6], [1, 6], [1], expect.arrayContaining([1])]);
+  rollOver(world);
+  expect(card(world, 1).state).toBe('daily');
+  expect(shown()).toMatchObject([[6], [6], [6], expect.not.arrayContaining([1])]);
+});
+
 describe('closing', () => {
   it('crowns the most-kept card and pays everyone who backed it', async () => {
     const finder = await join(world);
@@ -124,6 +153,18 @@ describe('closing', () => {
     expect(feed(world, voters[0]!)).toMatchObject([{ kind: 'daily', points: DAILY_WIN_POINTS }]);
     expect(feed(world, voters[3]!)).toEqual([]);
     expect(feed(world, finder)).toMatchObject([{ kind: 'crown', points: 500 }]);
+  });
+
+  it('pays nothing to somebody who has asked to be forgotten', async () => {
+    const voters = [await join(world), await join(world), await join(world)];
+    voters.forEach((voter) => vote(voter, 3));
+    forget(world, voters[0]!);
+    world.advance(DAY);
+    rollOver(world);
+    expect(card(world, 3).tier).toBe(5);
+    expect(me(world, voters[1]!.id).points).toBe(1 + DAILY_WIN_POINTS);
+    expect(reload(world, voters[0]!)).toMatchObject({ points: 0, gone: 1 });
+    expect(world.db.all('SELECT 1 FROM events WHERE player_id = ?', voters[0]!.id)).toEqual([]);
   });
 
   it('ignores people voting for their own find', async () => {

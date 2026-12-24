@@ -18,8 +18,8 @@ import { THEMES, type ThemeId } from '../shared/themes.ts';
 import type { Outcome, Reveal, SealedPack } from '../shared/types.ts';
 import { loadCards, parseIds, toBlind, toCard } from './cards.ts';
 import { type Context, GameError, randomId, shuffled } from './context.ts';
-import { type CardRow, type PackRow, type PlayerRow, transaction } from './db.ts';
-import { award } from './players.ts';
+import { type CardRow, type Db, type PackRow, type PlayerRow, transaction } from './db.ts';
+import { award, playerById } from './players.ts';
 
 /** How often a pack is drawn from cards that are already climbing, when there are enough of them. */
 const CLIMBING_RATE = 0.45;
@@ -27,6 +27,8 @@ const CLIMBING_RATE = 0.45;
 const CONTROL_RATE = 0.15;
 /** Unopened packs lend their cards out after this long, so nothing gets stuck on an abandoned table. */
 const LET_GO_AFTER = 30 * 60_000;
+/** Much sooner for somebody who has never played, or a script loading the site in a loop could empty the box. */
+const LET_GO_AFTER_NEWCOMER = 5 * 60_000;
 
 type Candidate = Pick<CardRow, 'id' | 'author' | 'vein'>;
 
@@ -121,9 +123,20 @@ function hold(ctx: Context, pack: PackRow): Set<number> {
      AND id IN (SELECT value FROM json_each(?))`,
     pack.id, pack.tier, pack.cards,
   );
-  const cards = loadCards(ctx, parseIds(pack.cards));
+  // Its player may have judged one of them elsewhere since: in a friend's pack, or on a device they have just linked.
+  const judged = seen(ctx, pack);
+  const cards = loadCards(ctx, parseIds(pack.cards)).filter((card) => !judged.has(card.id));
   return new Set(cards.filter((card) => card.held_by === pack.id || (card.id === pack.control_id && card.state === 'control')).map((card) => card.id));
 }
+
+const seen = (ctx: Context, pack: PackRow): Set<number> =>
+  new Set(
+    ctx.db
+      .all<{ card_id: number }>(
+        'SELECT card_id FROM seen WHERE player_id = ? AND card_id IN (SELECT value FROM json_each(?))', pack.player_id, pack.cards,
+      )
+      .map((row) => row.card_id),
+  );
 
 const UNSEEN = 'NOT EXISTS (SELECT 1 FROM seen s WHERE s.player_id = ? AND s.card_id = c.id)';
 
@@ -190,11 +203,18 @@ function varied(cards: Candidate[]): number[] {
   return chosen.map((card) => card.id);
 }
 
+const lastLetGo = new WeakMap<Db, number>();
+
+/** Housekeeping, so once a minute is plenty. */
 function letGo(ctx: Context): void {
+  const now = ctx.now();
+  if (now - (lastLetGo.get(ctx.db) ?? 0) < 60_000) return;
+  lastLetGo.set(ctx.db, now);
   ctx.db.run(
-    `UPDATE cards SET held_by = NULL WHERE held_by IN
-     (SELECT id FROM packs WHERE played_at IS NULL AND day IS NULL AND held_at < ?)`,
-    ctx.now() - LET_GO_AFTER,
+    `UPDATE cards SET held_by = NULL WHERE held_by IS NOT NULL AND EXISTS (
+       SELECT 1 FROM packs k JOIN players p ON p.id = k.player_id
+       WHERE k.id = cards.held_by AND k.held_at < CASE p.last_played WHEN 0 THEN ? ELSE ? END)`,
+    now - LET_GO_AFTER_NEWCOMER, now - LET_GO_AFTER,
   );
 }
 
@@ -224,11 +244,14 @@ export function playPack(ctx: Context, player: PlayerRow, packId: string, play: 
   const { duels, kept } = replay(ids, play.choices);
   const keptIsControl = kept === pack.control_id;
   if (!hold(ctx, pack).has(kept)) {
+    const judged = seen(ctx, pack).has(kept);
     // Outside the transaction on purpose: the pack has to go even though the play fails.
     discard(ctx, pack.id);
     throw loadCards(ctx, [kept])[0]?.state === 'pulled'
       ? new GameError(409, 'pulled', 'That picture was just pulled from play. Here is a fresh pack.')
-      : new GameError(409, 'gone', 'That pack lay around so long that somebody else kept your card. Here is a fresh one.');
+      : judged
+        ? new GameError(409, 'judged', 'You have judged that picture before, and it takes somebody new to raise it. Here is a fresh pack.')
+        : new GameError(409, 'gone', 'That pack lay around so long that somebody else kept your card. Here is a fresh one.');
   }
 
   return transaction(db, () => {
@@ -262,9 +285,12 @@ export function playPack(ctx: Context, player: PlayerRow, packId: string, play: 
   });
 }
 
-/** The clock that matters is ours: time since this pack appeared or the last one was finished. */
+/**
+ * The clock that matters is ours: time since this pack appeared or the last one was finished. That is
+ * looked up afresh, because two packs sent in together both start out with the same idea of "last".
+ */
 export const isRushed = (ctx: Context, player: PlayerRow, pack: PackRow): boolean =>
-  ctx.now() - Math.max(pack.dealt_at, player.last_played) < MIN_PACK_MS;
+  ctx.now() - Math.max(pack.dealt_at, playerById(ctx, player.id)!.last_played) < MIN_PACK_MS;
 
 /** Write down what happened in a pack and gather everything its player may now know. */
 export function conclude(
@@ -337,8 +363,9 @@ export function climb(ctx: Context, card: CardRow, to: number, by: string | null
   const { db } = ctx;
   const now = ctx.now();
   const state = to >= TIER.mythic ? 'crowned' : to > TOP_PACK_TIER ? 'final' : 'pool';
+  // Only the first step makes a finder. If they delete their account later, nobody inherits the credit.
   db.run(
-    'UPDATE cards SET tier = ?, tier_at = ?, state = ?, finder_id = COALESCE(finder_id, ?) WHERE id = ?',
+    'UPDATE cards SET tier = ?, tier_at = ?, state = ?, finder_id = CASE tier WHEN 0 THEN ? ELSE finder_id END WHERE id = ?',
     to, now, state, by, card.id,
   );
   db.run('INSERT INTO climbs (card_id, player_id, day, tier, at) VALUES (?, ?, ?, ?, ?)', card.id, by, day, to, now);

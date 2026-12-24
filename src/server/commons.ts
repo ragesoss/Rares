@@ -112,18 +112,24 @@ export async function fetchBatch(query: string, options: FetchOptions): Promise<
   const body = (await response.json()) as {
     error?: { code: string; info: string };
     query?: { pages?: CommonsPage[] };
-    continue?: { clcontinue?: string };
+    continue?: { clcontinue?: string; gucontinue?: string };
   };
   if (body.error) {
     if (body.error.code === 'maxlag') throw new CommonsBusy(Number(response.headers.get('retry-after')) || 5);
     throw new Error(`Commons: ${body.error.info}`);
   }
   const pages = body.query?.pages ?? [];
-  // If the category list was cut short, the pages after the cut are missing the very thing the
-  // filters rely on. Leave them for another day.
-  const cut = body.continue?.clcontinue ? Number(body.continue.clcontinue.split('|')[0]) : Infinity;
-  return pages.filter((page) => page.pageid < cut);
+  // Long answers get cut short. After the cut, files lack the categories the filters rely on, or look as
+  // if no article used them when plenty do. Leave those for another day. Categories come in order of page
+  // id, and uses in order of file name.
+  const { clcontinue, gucontinue } = body.continue ?? {};
+  const lastId = clcontinue ? Number(clcontinue.split('|')[0]) : Infinity;
+  const lastName = gucontinue?.split('|')[0];
+  return pages.filter((page) => page.pageid < lastId && (lastName === undefined || fileKey(page.title) < lastName));
 }
+
+/** A file's name the way Commons' database writes it. */
+const fileKey = (title: string) => title.replace(/^File:/, '').replaceAll(' ', '_');
 
 /**
  * Has a picture's file been deleted or moved since we wrote it down? Only a clear "not found" counts:

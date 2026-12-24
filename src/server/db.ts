@@ -31,7 +31,7 @@ export function transaction<T>(db: Db, work: () => T): T {
 }
 
 /** Each entry runs once, in order. Never edit one that has shipped; add another. */
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: readonly string[] = [
   `
   CREATE TABLE players (
     id           TEXT PRIMARY KEY,
@@ -55,7 +55,6 @@ const MIGRATIONS: string[] = [
     player_id    TEXT NOT NULL REFERENCES players(id),
     created_at   INTEGER NOT NULL
   );
-  CREATE INDEX sessions_player ON sessions(player_id);
 
   -- One row per Commons file. The id is the Commons page id.
   -- state: pool (can be dealt), out (lost a pack), final (Legendary, waiting for a Daily Five),
@@ -136,8 +135,6 @@ const MIGRATIONS: string[] = [
     counted      INTEGER NOT NULL DEFAULT 1,
     at           INTEGER NOT NULL
   );
-  CREATE INDEX duels_pack ON duels(pack_id);
-  CREATE INDEX duels_player ON duels(player_id);
   CREATE INDEX duels_champion ON duels(champion);
   CREATE INDEX duels_challenger ON duels(challenger);
   CREATE INDEX duels_day ON duels(day) WHERE day IS NOT NULL;
@@ -171,7 +168,6 @@ const MIGRATIONS: string[] = [
     at           INTEGER NOT NULL
   );
   CREATE INDEX climbs_card ON climbs(card_id);
-  CREATE INDEX climbs_player ON climbs(player_id);
 
   -- Points as they were earned. Doubles as the "while you were away" feed.
   CREATE TABLE events (
@@ -189,7 +185,6 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX events_player ON events(player_id, seen, id);
   CREATE INDEX events_week ON events(at, player_id);
-  CREATE INDEX events_by ON events(by_id) WHERE by_id IS NOT NULL;
 
   CREATE TABLE dailies (
     day          TEXT PRIMARY KEY,
@@ -210,14 +205,31 @@ const MIGRATIONS: string[] = [
     at           INTEGER NOT NULL,
     UNIQUE (card_id, player_id)
   );
-  CREATE INDEX reports_player ON reports(player_id, at);
 
   CREATE TABLE links (
     token        TEXT PRIMARY KEY,
     player_id    TEXT NOT NULL REFERENCES players(id),
     expires_at   INTEGER NOT NULL
   );
-  CREATE INDEX links_player ON links(player_id);
+  `,
+  `
+  -- Deleting a row makes SQLite look for others that still point at it. These make that quick.
+  CREATE INDEX IF NOT EXISTS sessions_player ON sessions(player_id);
+  CREATE INDEX IF NOT EXISTS links_player ON links(player_id);
+  CREATE INDEX IF NOT EXISTS climbs_player ON climbs(player_id);
+  CREATE INDEX IF NOT EXISTS duels_player ON duels(player_id);
+  CREATE INDEX IF NOT EXISTS duels_pack ON duels(pack_id);
+  CREATE INDEX IF NOT EXISTS events_by ON events(by_id) WHERE by_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS reports_player ON reports(player_id, at);
+
+  -- For the open data. Pack ids are random, so within a day the order gives nothing away.
+  CREATE INDEX packs_day ON packs(played_at / 86400000, id);
+
+  -- What a card was before it was pulled, so a reviewer can put it back where it came from.
+  ALTER TABLE cards ADD COLUMN pulled_from TEXT;
+
+  -- 1 for players who would rather go by their Wikimedia username than a made-up name.
+  ALTER TABLE players ADD COLUMN own_name INTEGER NOT NULL DEFAULT 0;
   `,
 ];
 
@@ -255,6 +267,7 @@ export interface CardRow {
   launch: number;
   tier: number;
   state: CardState;
+  pulled_from: CardState | null;
   held_by: string | null;
   mulligans: number;
   upsets: number;
@@ -272,6 +285,7 @@ export interface PlayerRow {
   name: string;
   wm_id: string | null;
   wm_name: string | null;
+  own_name: number;
   points: number;
   packs: number;
   streak: number;

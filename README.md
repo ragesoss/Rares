@@ -20,7 +20,7 @@ The last tap of a pack says what the picture is good for: beautiful, strange, fu
 
 ## Run it
 
-You need Node 22.18 or newer. There is no database to install.
+You need Node 22.20 or newer. There is no database to install.
 
 ```sh
 npm install
@@ -67,7 +67,7 @@ Put a web server with HTTPS in front of it. Run one copy only, because SQLite wa
 
 ## The data
 
-Every pick is published under [CC0](https://creativecommons.org/publicdomain/zero/1.0/), live, as CSV:
+Every pick is published under [CC0](https://creativecommons.org/publicdomain/zero/1.0/) as CSV. Each day is added once it is over, at midnight UTC.
 
 - `/data/cards.csv`: every picture that has been played, with its tier, suit, wins and losses
 - `/data/duels.csv`: every head-to-head, with the winner and how long it took
@@ -76,10 +76,11 @@ Every pick is published under [CC0](https://creativecommons.org/publicdomain/zer
 
 `mid` is the file's M-number on Commons, so it joins up with structured data and the query services. Some things to know before you use the numbers:
 
-- **Leave out rows where `counted` is 0.** Those packs were finished faster than anyone can look at five pictures.
+- **`kept` is 0 when the player threw the whole pack back.** Its last winner beat the other four, and still wasn't worth keeping.
+- **Leave out rows where `counted` is 0.** Those are packs finished in under three seconds, faster than anyone can look at five pictures. The Daily Five isn't timed that way, so go by `ms` there.
 - **`shared` is 1 when a friend sent the pack.** The player still chose blind, but the five weren't dealt at random.
 - **About one pack in seven hides a Featured Picture.** They never climb. They are there as a benchmark: if players didn't keep them well above one time in five, the ladder wouldn't mean much.
-- **Players don't appear at all,** not even as codes. Finders are credited by name on the site, so a code would tie that name to everything they ever chose.
+- **Nobody is named, but some packs can be matched to a player.** Packs are numbered afresh in every file and shuffled within each day, so nothing says that two of them were opened by the same person. The site does credit people on the cards they kept, though. Look up the pack that ended with such a card and you see the four pictures it beat, and what the player called it. That is why players get made-up names, and why somebody who signs in with Wikimedia has to ask before their username is shown.
 
 The descriptions of files come from Commons, where they are CC BY-SA. The pictures themselves belong to their authors under the license on the back of each card.
 

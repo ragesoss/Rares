@@ -3,7 +3,8 @@ import type { Hono } from 'hono';
 import { createApp, type AppOptions } from '../src/server/app.ts';
 import type { CardStory, Reveal, Table } from '../src/shared/types.ts';
 import { rollOver } from '../src/server/daily.ts';
-import { type World, card, createWorld, join, playFor, stockWorld } from './helpers.ts';
+import { addCards } from '../src/server/stock.ts';
+import { type World, card, createWorld, join, makeCard, playFor, stockWorld } from './helpers.ts';
 
 let world: World;
 const SHELL = '<!doctype html><html><head><title>Rares</title><!--meta--></head><body><div id="root"></div></body></html>';
@@ -51,6 +52,15 @@ describe('playing over HTTP', () => {
     expect(second.packs).toEqual(first.packs);
   });
 
+  it('starts the cookie’s year again on every visit', async () => {
+    const visitor = browser(start());
+    await visitor.request('/api/table');
+    const before = visitor.jar.get('rares');
+    const response = await visitor.request('/api/table');
+    expect(response.headers.get('set-cookie')).toMatch(/^rares=.+; Max-Age=31536000/);
+    expect(visitor.jar.get('rares')).toBe(before);
+  });
+
   it('plays a pack and deals the next one', async () => {
     const visitor = browser(start());
     const { packs } = await visitor.json<Table>('/api/table');
@@ -83,6 +93,12 @@ describe('playing over HTTP', () => {
     expect(await response.json()).toEqual({ error: 'json', message: 'That request was garbled.' });
   });
 
+  it('turns away anything huge before reading it', async () => {
+    const visitor = browser(start());
+    await visitor.request('/api/table');
+    expect((await visitor.request('/api/link', { body: { token: 'x'.repeat(100_000) } })).status).toBe(413);
+  });
+
   it('needs a session to act', async () => {
     const response = await start().request('https://rares.test/api/packs/x/play', { method: 'POST', body: '{}' });
     expect(response.status).toBe(401);
@@ -107,9 +123,19 @@ describe('playing over HTTP', () => {
 
   it('limits how many players one address can create', async () => {
     const app = start({ clientAddress: () => '192.0.2.1' });
-    let last = 200;
-    for (let i = 0; i < 301; i++) last = (await browser(app).request('/api/table')).status;
-    expect(last).toBe(429);
+    const arrive = async (count: number) => {
+      const statuses: number[] = [];
+      for (let i = 0; i < count; i++) statuses.push((await browser(app).request('/api/table')).status);
+      return statuses.filter((status) => status === 200).length;
+    };
+    expect(await arrive(110)).toBe(100);
+    world.advance(300_000);
+    expect(await arrive(110)).toBe(100);
+    world.advance(300_000);
+    // Past three hundred it takes an hour.
+    expect(await arrive(110)).toBe(100);
+    world.advance(300_000);
+    expect(await arrive(10)).toBe(0);
   });
 });
 
@@ -146,55 +172,106 @@ describe('the gallery', () => {
 });
 
 describe('open data', () => {
+  const download = async (name: string) => {
+    const response = await start().request(`https://rares.test/data/${name}.csv`);
+    const text = await response.text();
+    return { response, text, rows: text.trim().split('\n').slice(1).map((line) => line.split(',')) };
+  };
+  const endDay = () => world.advance(86_400_000);
+  /** Finished packs by the thousand: each of the first 500 cards, kept once by each of these people. */
+  const longDay = (players: { id: string }[]) => {
+    for (const { id } of players) {
+      world.db.run(
+        `INSERT INTO packs (id, player_id, theme, tier, cards, dealt_at, played_at, kept_id, reaction, ms)
+         SELECT ? || id, ?, 'wild', 0, '[]', ?, ?, id, 'funny', 9000 FROM cards WHERE id <= 500`, id, id, world.now(), world.now(),
+      );
+    }
+  };
+
   it('has every duel, and no trace of who chose', async () => {
     const player = await join(world);
-    playFor(world, player, [1, 2, 3, 4, 5], 1);
-    const response = await start().request('https://rares.test/data/duels.csv');
+    playFor(world, player, [1, 2, 3, 4, 5], 3);
+    endDay();
+    const { response, text, rows } = await download('duels');
     expect(response.headers.get('content-type')).toMatch(/text\/csv/);
-    const text = await response.text();
-    expect(text.trim().split('\n')).toHaveLength(5);
-    expect(text).toContain('M1,M2,M1');
+    expect(text.split('\n')[0]).toBe('day,pack,round,champion,challenger,winner,ms,kept,daily,shared,counted');
+    expect(rows.map((row) => row.join())).toEqual([
+      '2026-06-01,1,1,M1,M2,M2,900,1,0,0,1',
+      '2026-06-01,1,2,M2,M3,M3,900,1,0,0,1',
+      '2026-06-01,1,3,M3,M4,M3,900,1,0,0,1',
+      '2026-06-01,1,4,M3,M5,M3,900,1,0,0,1',
+    ]);
+  });
+  it('waits until a day is over', async () => {
+    playFor(world, await join(world), [1, 2, 3, 4, 5], 1);
+    const sizes = async () => Promise.all(['duels', 'reactions', 'cards'].map(async (name) => (await download(name)).rows.filter((row) => row[0]).length));
+    expect(await sizes()).toEqual([0, 0, 0]);
+    endDay();
+    expect(await sizes()).toEqual([4, 1, 5]);
   });
   it('gives nothing that ties two packs to the same person', async () => {
     const player = await join(world);
-    playFor(world, player, [1, 2, 3, 4, 5], 1);
-    playFor(world, player, [6, 7, 8, 9, 10], 6);
-    const read = async (name: string) => (await start().request(`https://rares.test/data/${name}.csv`)).text();
-    const lines = (await read('duels')).trim().split('\n').slice(1).map((line) => line.split(','));
-    expect(lines.map((line) => line[2])).toEqual(['1', '1', '1', '1', '5', '5', '5', '5']);
+    const winners = Array.from({ length: 9 }, (_, index) => index * 5 + 1);
+    for (const first of winners) playFor(world, player, [first, first + 1, first + 2, first + 3, first + 4], first);
+    endDay();
+    const { rows } = await download('duels');
+    expect(new Set(rows.map((row) => row[1])).size).toBe(9);
+    // Card pages say when a card was kept. In playing order, one of those would give away its neighbors.
+    const order = rows.filter((row) => row[2] === '4').map((row) => Number(row[5]!.slice(1)));
+    expect(order.toSorted((a, b) => a - b)).toEqual(winners);
+    expect(order).not.toEqual(winners);
     const packs = world.db.all<{ id: string }>('SELECT id FROM packs').map((pack) => pack.id);
-    for (const text of [await read('duels'), await read('cards'), await read('reactions')]) {
+    for (const name of ['duels', 'cards', 'reactions']) {
+      const { text } = await download(name);
       for (const secret of [player.id, player.name, ...packs]) expect(text).not.toContain(secret);
     }
+  });
+  it('says when a whole pack was thrown back', async () => {
+    playFor(world, await join(world), [1, 2, 3, 4, 5], 1, { reaction: null });
+    endDay();
+    expect((await download('duels')).rows.map((row) => row[7])).toEqual(['0', '0', '0', '0']);
+    expect((await download('reactions')).text.trim()).toBe('day,mid,reaction');
   });
   it('leaves simulated players out, and a demo has none at all', async () => {
     const bot = await join(world);
     world.db.run('UPDATE players SET simulated = 1 WHERE id = ?', bot.id);
     playFor(world, bot, [1, 2, 3, 4, 5], 1);
-    for (const name of ['duels', 'reactions']) {
-      expect((await (await start().request(`https://rares.test/data/${name}.csv`)).text()).trim().split('\n')).toHaveLength(1);
-    }
+    endDay();
+    for (const name of ['duels', 'reactions']) expect((await download(name)).text.trim().split('\n')).toHaveLength(1);
     world.demo = true;
-    expect((await start().request('https://rares.test/data/duels.csv')).status).toBe(404);
+    expect((await download('duels')).response.status).toBe(404);
   });
   it('lists every reaction once, however many pages that takes', async () => {
-    const fans = await Promise.all(Array.from({ length: 11 }, () => join(world)));
-    // More than one page of keeps, with page breaks falling in the middle of a card's.
-    for (const fan of fans) {
-      world.db.run(`INSERT INTO keeps (player_id, card_id, reaction, basis, at) SELECT ?, id, 'funny', 1, ? FROM cards WHERE id <= 500`, fan.id, world.now());
-    }
-    const lines = (await (await start().request('https://rares.test/data/reactions.csv')).text()).trim().split('\n').slice(1);
-    expect(lines).toHaveLength(5_500);
+    longDay(await Promise.all([join(world), join(world), join(world)]));
+    endDay();
+    const { rows } = await download('reactions');
+    expect(rows).toHaveLength(1_500);
     const perCard = new Map<string, number>();
-    for (const line of lines) perCard.set(line.split(',')[0]!, (perCard.get(line.split(',')[0]!) ?? 0) + 1);
+    for (const [, card] of rows) perCard.set(card!, (perCard.get(card!) ?? 0) + 1);
     expect(perCard.size).toBe(500);
-    expect(new Set(perCard.values())).toEqual(new Set([11]));
+    expect(new Set(perCard.values())).toEqual(new Set([3]));
   });
-  it('lists cards with their record, quoted properly', async () => {
+  it('lets the game go on during a long download', async () => {
+    longDay(await Promise.all([join(world), join(world), join(world)]));
+    endDay();
+    let turns = 0;
+    const others = setInterval(() => turns++, 0);
+    await download('reactions');
+    clearInterval(others);
+    expect(turns).toBeGreaterThanOrEqual(3);
+  });
+  it('lists cards with their record, quoted properly, but not the ones in today’s five', async () => {
+    addCards(world, [makeCard(9001, { badge: 'featured' })]);
     world.db.run(`UPDATE cards SET title = 'File:A "good", one.jpg' WHERE id = 1`);
-    playFor(world, await join(world), [1, 2, 3, 4, 5], 1);
-    const text = await (await start().request('https://rares.test/data/cards.csv')).text();
-    expect(text).toContain('M1,"File:A ""good"", one.jpg",Uncommon');
+    playFor(world, await join(world), [1, 2, 9001, 4, 5], 1, { control: 9001 });
+    endDay();
+    // What happens today isn't in there yet.
+    playFor(world, await join(world), [1, 12, 13, 14, 15], 1);
+    world.db.run(`UPDATE cards SET state = 'daily' WHERE id = 5`);
+    const { text, rows } = await download('cards');
+    expect(text).toContain('M1,"File:A ""good"", one.jpg",Uncommon,2026-06-01,strange,4,0,,0,wild,');
+    expect(rows.map((row) => row[0])).toEqual(['M1', 'M2', 'M4', 'M9001']);
+    expect(rows.at(-1)).toMatchObject({ 2: 'Common', 5: '0', 6: '1', 7: 'featured' });
     expect((await start().request('https://rares.test/data/secrets.csv')).status).toBe(404);
   });
 });
@@ -206,6 +283,15 @@ describe('reviewing reports', () => {
     expect((await ask(start(), '')).status).toBe(403);
     expect((await ask(start({ adminToken: 'right' }), 'wrong')).status).toBe(403);
     expect((await ask(start({ adminToken: 'right' }), 'right')).status).toBe(200);
+  });
+  it('can’t be blocked by somebody guessing from elsewhere', async () => {
+    const app = start({ adminToken: 'right', clientAddress: (c) => c.req.header('x-from') });
+    const ask = (from: string, token: string) =>
+      app.request('https://rares.test/api/admin/reports', { headers: { authorization: `Bearer ${token}`, 'x-from': from } });
+    let last = 0;
+    for (let i = 0; i < 61; i++) last = (await ask('198.51.100.1', 'wrong')).status;
+    expect(last).toBe(429);
+    expect((await ask('192.0.2.1', 'right')).status).toBe(200);
   });
   it('pulls, lists and restores', async () => {
     const app = start({ adminToken: 'right' });
@@ -272,6 +358,28 @@ describe('pages', () => {
   });
 });
 
+describe('a link from another device', () => {
+  it('opens at once in an empty browser, and asks first in one with cards', async () => {
+    const app = start();
+    const [phone, laptop, tablet] = [browser(app), browser(app), browser(app)];
+    const { me } = await phone.json<Table>('/api/table');
+    const makeLink = async () => (await phone.json<{ token: string }>('/api/me/link', { body: {} })).token;
+
+    await laptop.request('/api/table');
+    expect((await laptop.json<Table>('/api/link', { body: { token: await makeLink() } })).me.id).toBe(me.id);
+
+    const { me: other, packs } = await tablet.json<Table>('/api/table');
+    world.advance(20_000);
+    await tablet.request(`/api/packs/${packs[0]!.id}/play`, { body: { choices: [1, 1, 1, 1], ms: [], reaction: 'beautiful' } });
+    const token = await makeLink();
+    const asked = await tablet.request('/api/link', { body: { token } });
+    expect(asked.status).toBe(409);
+    expect(await asked.json()).toMatchObject({ error: 'confirm', message: expect.stringContaining(me.name) as string });
+    expect((await tablet.json<Table>('/api/table')).me.id).toBe(other.id);
+    expect((await tablet.json<Table>('/api/link', { body: { token, sure: true } })).me).toMatchObject({ id: me.id, kept: 1 });
+  });
+});
+
 describe('Wikimedia sign-in', () => {
   const requests: { url: string; body: string; auth: string | null }[] = [];
   const wikimedia = {
@@ -292,7 +400,11 @@ describe('Wikimedia sign-in', () => {
     expect(back.headers.get('location')).toBe('/binder');
     expect(requests.at(-1)!.auth).toBe('Bearer token');
     const after = await visitor.json<Table>('/api/table');
-    expect(after.me).toMatchObject({ id: me.id, name: 'Example user', wikimedia: 'Example user' });
+    // The account is theirs to use. The name on the cards stays made up until they say otherwise.
+    expect(after.me).toMatchObject({ id: me.id, name: me.name, wikimedia: 'Example user', ownName: false });
+    expect(JSON.stringify(await visitor.json(`/api/players/${me.id}`))).not.toContain('Example user');
+    expect(await visitor.json('/api/me/name/wikimedia', { body: {} })).toMatchObject({ name: 'Example user', ownName: true });
+    expect(await visitor.json(`/api/players/${me.id}`)).toMatchObject({ player: { name: 'Example user' } });
   });
   it('refuses a callback that did not start here', async () => {
     const visitor = browser(start({ wikimedia }));

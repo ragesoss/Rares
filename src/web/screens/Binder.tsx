@@ -121,6 +121,7 @@ function tierLine(cards: BinderCard[]): string {
 function Account({ table }: { table: Table }) {
   const { me, config } = table;
   const [link, setLink] = useState<string | null>(null);
+  const [naming, setNaming] = useState(false);
   const [forgetting, setForgetting] = useState(false);
   const act = (work: () => Promise<void>) => () => void work().catch(complain);
   return (
@@ -130,11 +131,13 @@ function Account({ table }: { table: Table }) {
         {me.wikimedia
           ? <>Signed in as <strong>{me.wikimedia}</strong> on Wikimedia. Your binder follows you anywhere you sign in.</>
           : config.shareUrl ? 'Your binder lives in this browser. Link another device, or sign in, so you can’t lose it.' : 'Your binder lives in this browser.'}
+        {me.wikimedia && !me.ownName && <> Other players know you only as <strong>{me.name}</strong>.</>}
       </p>
       <div className="buttons">
         {!me.wikimedia && config.wikimediaLogin && <a className="button" href="/auth/wikimedia">Sign in with Wikimedia</a>}
         {config.shareUrl && <button type="button" className="button" onClick={act(async () => setLink((await api.link()).url))}>Link another device</button>}
-        {!me.wikimedia && <button type="button" className="button" onClick={act(async () => setMe(await api.rename()))}>Give me another name</button>}
+        <button type="button" className="button" onClick={act(async () => setMe(await api.rename()))}>{me.ownName ? 'Give me a made-up name' : 'Give me another name'}</button>
+        {me.wikimedia && !me.ownName && <button type="button" className="button" onClick={() => setNaming(true)}>Use my Wikimedia name</button>}
         {me.wikimedia && (
           <button type="button" className="button" onClick={act(async () => { await api.signOut(); await loadTable(); })}>Sign out</button>
         )}
@@ -148,9 +151,16 @@ function Account({ table }: { table: Table }) {
           <p className="fine">It works once. Anyone who opens it gets your binder, so send it only to yourself.</p>
         </Dialog>
       )}
+      {naming && (
+        <Dialog title={`Go by ${me.wikimedia}?`} onClose={() => setNaming(false)}>
+          <p>Your Wikimedia name takes the place of {me.name} everywhere, including on cards you’ve already found.</p>
+          <p>Our open data names nobody, but a card that credits you can be matched to the pack you kept it from. So people who know your name can work out which pictures you passed over for it. You can go back to a made-up name whenever you like.</p>
+          <button type="button" className="button" onClick={act(async () => { setMe(await api.goByOwnName()); setNaming(false); })}>Use my Wikimedia name</button>
+        </Dialog>
+      )}
       {forgetting && (
         <Dialog title="Delete everything about you?" onClose={() => setForgetting(false)}>
-          <p>This erases your name, your binder, your points and your sign-in. It can’t be undone.{!config.demo && ' The choices you made stay in the open data, with nothing to show they were yours.'}</p>
+          <p>This erases your name, your binder, your points and your sign-in. It can’t be undone.{!config.demo && ' The picks you made stay in the open data, and your name comes off every card they could be matched to.'}</p>
           <button type="button" className="button button-danger" onClick={act(async () => { await api.forget(); await startOver(); })}>Delete it all</button>
         </Dialog>
       )}

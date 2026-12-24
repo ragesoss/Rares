@@ -40,6 +40,28 @@ test('the whole pack can be played from the keyboard', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Which one do you keep?' })).toBeVisible();
 });
 
+test('packs that lay around are checked before they are opened', async ({ page }) => {
+  await page.goto('/');
+  const packs = page.getByRole('button', { name: /^Open the .+ pack$/ });
+  await expect(packs).toHaveCount(3);
+  await page.clock.setFixedTime(Date.now() + 5 * 60_000);
+  const checked = page.waitForResponse('**/api/table');
+  await packs.first().click();
+  await checked;
+  await expect(page.getByRole('heading', { name: 'Which one do you keep?' })).toBeVisible();
+  await page.goBack();
+
+  // If somebody else has the cards by now, it says so before anything has been chosen.
+  await page.route('**/api/table', async (route) => {
+    const table = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...table, packs: table.packs.map((pack: { id: string }) => ({ ...pack, id: `new-${pack.id}` })) } });
+  });
+  await page.clock.setFixedTime(Date.now() + 10 * 60_000);
+  await packs.first().click();
+  await expect(page.getByText('its cards went to somebody else')).toBeVisible();
+  await expect(packs).toHaveCount(3);
+});
+
 test('undo takes back the last pick', async ({ page }) => {
   await openPack(page);
   await expect(page.getByRole('img', { name: 'Choice 1 of 4' })).toBeVisible();
@@ -164,6 +186,60 @@ test('a binder can move to another device', async ({ page, browser }) => {
   await other.goto(url);
   await expect(other.locator('.pockets').getByAltText(name)).toBeVisible();
   expect(other.url()).not.toContain('link=');
+});
+
+test('a link never takes over a binder without asking', async ({ page, browser }) => {
+  const makeLink = async () => {
+    const made = page.waitForResponse('**/api/me/link');
+    await page.goto('/binder');
+    await page.getByRole('button', { name: 'Link another device' }).click();
+    return (await (await made).json()).url as string;
+  };
+  const other = await (await browser.newContext()).newPage();
+  await standIn(other);
+  await openPack(other);
+  await choose(other, ['left', 'right', 'right', 'left'], 'Beautiful');
+  await expect(other.getByRole('heading', { name: KEPT })).toBeVisible();
+  await other.goto('/binder');
+  const name = await other.getByRole('heading', { level: 1 }).innerText();
+  const url = await makeLink();
+  const theirs = await page.getByRole('heading', { level: 1 }).innerText();
+
+  await other.goto(url);
+  const dialog = other.getByRole('dialog', { name: 'Open this binder here?' });
+  await expect(dialog).toContainText(theirs);
+  await expect(dialog).toContainText('The card you’ve kept here goes into it');
+  await dialog.getByRole('button', { name: 'No, keep what’s here' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText(name);
+
+  // Asking didn't use the link up, and it works in a tab that is already on the page.
+  await other.goto(url);
+  await dialog.getByRole('button', { name: 'Yes, open it' }).click();
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText(theirs);
+  await expect(other.locator('.pockets.sheet li')).toHaveCount(1);
+});
+
+test('nobody goes by their Wikimedia name without asking for it', async ({ page }) => {
+  // Signing in takes Wikimedia itself, so this only looks at what somebody who has done it is told.
+  await page.route('**/api/table', async (route) => {
+    const table = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...table, me: { ...table.me, wikimedia: 'Example user' }, config: { ...table.config, wikimediaLogin: true } } });
+  });
+  await page.route('**/api/me/name/wikimedia', async (route) => {
+    const me = await (await page.request.get('/api/me')).json();
+    await route.fulfill({ json: { ...me, name: 'Example user', wikimedia: 'Example user', ownName: true } });
+  });
+  await page.goto('/binder');
+  const name = page.getByRole('heading', { level: 1 });
+  await expect(name).not.toHaveText('Example user');
+  await expect(page.getByText('Other players know you only as')).toBeVisible();
+  await page.getByRole('button', { name: 'Use my Wikimedia name' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Go by Example user?' });
+  await expect(dialog).toContainText('which pictures you passed over');
+  await dialog.getByRole('button', { name: 'Use my Wikimedia name' }).click();
+  await expect(name).toHaveText('Example user');
+  await expect(page.getByRole('button', { name: 'Give me a made-up name' })).toBeVisible();
 });
 
 test('everything about a player can be deleted', async ({ page }) => {

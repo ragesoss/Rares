@@ -33,7 +33,7 @@ export function tastes(cards: readonly Pick<PreviewCard, 'id' | 'appeal' | 'suit
 /** Cards kept ready for the visitor in every theme: a pack's worth and a spare. */
 const READY = PACK_SIZE + 1;
 /** In this many themes, a pack's worth of cards others have already kept. A small box would hardly ever have five by itself. */
-const CLIMBING = 4;
+const CLIMBING = 7;
 /** Pictures from this many of the visitor's last packs don't come back yet. */
 const RECENT = 4;
 

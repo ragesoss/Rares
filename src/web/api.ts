@@ -78,8 +78,11 @@ export const api = {
   binder: () => get<BinderCard[]>('/api/binder'),
   setTopFive: (cards: number[]) => call<unknown>('PUT', '/api/binder/top', { cards }),
   rename: () => post<Me>('/api/me/name'),
+  /** Go by the name on their Wikimedia account. */
+  goByOwnName: () => post<Me>('/api/me/name/wikimedia'),
   link: () => post<{ url: string; token: string }>('/api/me/link'),
-  redeem: (token: string) => post<Table>('/api/link', { token }),
+  /** Refuses with "confirm" and a question if this browser has a binder of its own, until `sure`. */
+  redeem: (token: string, sure = false) => post<Table>('/api/link', { token, sure }),
   signOut: () => post<unknown>('/api/me/signout'),
   forget: () => post<unknown>('/api/me/forget'),
   profile: (id: string) => get<Profile>(`/api/players/${encodeURIComponent(id)}`),

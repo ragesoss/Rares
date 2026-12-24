@@ -48,7 +48,9 @@ export interface PlayerRef {
 }
 
 export interface Me extends PlayerRef {
+  /** The account they sign in with. Nobody else is told, unless they choose to go by it. */
   wikimedia: string | null;
+  ownName: boolean;
   points: number;
   packs: number;
   kept: number;
@@ -153,7 +155,6 @@ export interface BinderCard {
 
 export interface Profile {
   player: PlayerRef;
-  wikimedia: string | null;
   joined: number;
   points: number;
   packs: number;

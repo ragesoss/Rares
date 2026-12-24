@@ -3,6 +3,7 @@ import type { DailyState, FriendPack, Reveal as Result, SealedPack } from '../sh
 import { ApiError, api } from './api.ts';
 import { Icons } from './art/Marks.tsx';
 import { Link, Problem, Waiting } from './components/Bits.tsx';
+import { Dialog } from './components/Dialog.tsx';
 import { setPrefs, usePrefs } from './prefs.ts';
 import { isPlaying, navigate, openPack, usePath } from './router.ts';
 import { About } from './screens/About.tsx';
@@ -16,7 +17,7 @@ import { Finders, ProfilePage } from './screens/People.tsx';
 import { Reveal } from './screens/Reveal.tsx';
 import { Review } from './screens/Review.tsx';
 import { type Finish, Session } from './screens/Session.tsx';
-import { complain, loadTable, refreshIfOld, setMe, setTable, toast, useStore } from './store.ts';
+import { complain, loadTable, refreshIfOld, setMe, setTable, stillHere, toast, useStore } from './store.ts';
 
 type Play = {
   pack: SealedPack;
@@ -44,8 +45,9 @@ export function App({ notice }: { notice?: ReactNode }) {
   const [play, setPlay] = useState<Play | null>(null);
   /** Bumped when a play changes what the page underneath should show. */
   const [turn, setTurn] = useState(0);
+  const [offer, setOffer] = useState<Offer | null>(null);
 
-  useEffect(() => void (arrival ??= arrive()), []);
+  useEffect(() => void (arrival ??= arrive()).then(setOffer), []);
 
   // The back button puts the pack down instead of leaving the site.
   const start = (next: Play) => {
@@ -136,6 +138,12 @@ export function App({ notice }: { notice?: ReactNode }) {
     setTurn((count) => count + 1);
   };
 
+  const openFromTable = async (pack: SealedPack) => {
+    const here = await stillHere(pack);
+    if (here) return start({ kind: 'pack', pack: here });
+    toast('That pack lay around so long that its cards went to somebody else. Here’s a fresh one.');
+    if (play) stop();
+  };
   const openDaily = (state: DailyState) => state.pack && start({ kind: 'daily', day: state.day, pack: state.pack });
   const openFriend = (shared: FriendPack) => shared.pack && start({ kind: 'friend', pack: shared.pack, note: `From ${shared.from.name}` });
 
@@ -150,7 +158,7 @@ export function App({ notice }: { notice?: ReactNode }) {
         ) : !table ? (
           <main className="page"><Waiting label="Dealing" /></main>
         ) : (
-          <Screen path={path} table={table} turn={turn} onOpen={(pack) => start({ kind: 'pack', pack })} onDaily={openDaily} onFriend={openFriend} />
+          <Screen path={path} table={table} turn={turn} onOpen={(pack) => void openFromTable(pack)} onDaily={openDaily} onFriend={openFriend} />
         )}
         <nav className="tabs" aria-label="Main">
           {TABS.map(({ path: to, name, Icon }) => (
@@ -179,34 +187,60 @@ export function App({ notice }: { notice?: ReactNode }) {
           result={play.kind === 'daily' ? null : (play.result ?? null)}
           stuck={play.stuck}
           onRetry={() => play.finish && finishPlay(play, play.finish)}
-          onOpen={(pack) => start({ kind: 'pack', pack })}
+          onOpen={(pack) => void openFromTable(pack)}
           onClose={stop}
         />
+      )}
+      {offer && (
+        <Dialog title="Open this binder here?" onClose={() => setOffer(null)}>
+          <p>{offer.question} Only say yes if you made the link yourself.</p>
+          <div className="buttons">
+            <button type="button" className="button" onClick={() => { setOffer(null); void open(offer.token, true).catch(complain); }}>Yes, open it</button>
+            <button type="button" className="quiet" onClick={() => setOffer(null)}>No, keep what’s here</button>
+          </div>
+        </Dialog>
       )}
       <div className="toast" role="status" data-on={message ? true : undefined}>{message?.text}</div>
     </>
   );
 }
 
+/** A link that would change whose binder this browser has. That takes a yes. */
+interface Offer {
+  token: string;
+  question: string;
+}
+
+async function open(token: string, sure = false): Promise<void> {
+  setTable(await api.redeem(token, sure));
+  toast('This device now shares your binder.');
+}
+
+const LINK = /^#link=(\w+)$/;
+// Pasted into a tab that is already on this page, a link changes nothing but the hash.
+addEventListener('hashchange', () => LINK.test(location.hash) && location.reload());
+
 /** Once per page: two first visits at the same moment would be two players. */
-let arrival: Promise<void> | undefined;
+let arrival: Promise<Offer | null> | undefined;
 
 /** First load: pick up a binder sent from another device, or explain a sign-in that didn't work. */
-async function arrive(): Promise<void> {
-  const token = /^#link=(\w+)$/.exec(location.hash)?.[1];
+async function arrive(): Promise<Offer | null> {
+  const token = LINK.exec(location.hash)?.[1];
   const failed = location.hash === '#signin-failed';
   if (token || failed) history.replaceState(null, '', location.pathname);
+  let offer: Offer | null = null;
   if (token) {
     try {
-      setTable(await api.redeem(token));
-      toast('This device now shares your binder.');
-      return;
+      await open(token);
+      return null;
     } catch (error) {
-      complain(error);
+      if (error instanceof ApiError && error.code === 'confirm') offer = { token, question: error.message };
+      else complain(error);
     }
   }
   await loadTable();
   if (failed) toast('Signing in with Wikimedia didn’t work. Nothing has changed.');
+  return offer;
 }
 
 const isCurrent = (path: string, to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(`${to}/`));

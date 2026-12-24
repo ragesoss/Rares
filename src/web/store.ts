@@ -61,9 +61,18 @@ export async function startOver(): Promise<void> {
   await loadTable();
 }
 
+/** Packs that nobody opens lend their cards out, after five minutes at the earliest. */
+const isOld = () => Date.now() - dealtAt > 4 * 60_000;
+
 /** Packs go stale and cards climb while a tab sits in the background. */
 export function refreshIfOld(): void {
-  if (state.table && Date.now() - dealtAt > 10 * 60_000) void loadTable();
+  if (state.table && isOld()) void loadTable();
+}
+
+/** Make sure of a pack before opening it: finding out at the end that its cards have gone is no fun. */
+export async function stillHere(pack: SealedPack): Promise<SealedPack | undefined> {
+  if (isOld()) await loadTable();
+  return state.table?.packs.find((other) => other.id === pack.id);
 }
 
 const asked = new Set<number>();

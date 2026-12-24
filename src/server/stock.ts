@@ -45,8 +45,8 @@ export interface StockLevels {
 
 export const DEFAULT_LEVELS: StockLevels = { fresh: 400, controls: 300 };
 
-/** The most urgent thing to fetch next, or null when every shelf is full. */
-export function nextSearch(ctx: Context, levels: StockLevels): Search | null {
+/** The most urgent thing to fetch next and the shelf it is for, or null when there is nothing to do. */
+export function nextSearch(ctx: Context, levels: StockLevels, resting: (shelf: string) => boolean = () => false): (Search & { shelf: string }) | null {
   const counts = new Map(
     ctx.db
       .all<{ theme: string; cards: number }>(
@@ -56,6 +56,7 @@ export function nextSearch(ctx: Context, levels: StockLevels): Search | null {
   );
   const { controls } = ctx.db.get<{ controls: number }>(`SELECT COUNT(*) AS controls FROM cards WHERE state = 'control'`)!;
   const shelves = THEMES.map((theme) => ({
+    shelf: theme.id as string,
     level: (counts.get(theme.id) ?? 0) / levels.fresh,
     search: (): Search => {
       if (theme.id === 'wild') return WILD;
@@ -63,9 +64,25 @@ export function nextSearch(ctx: Context, levels: StockLevels): Search | null {
       return veinSearch(theme.id, vein, deep);
     },
   }));
-  shelves.push({ level: controls / levels.controls, search: () => FEATURED });
-  const lowest = shelves.reduce((low, shelf) => (shelf.level < low.level ? shelf : low));
-  return lowest.level < 1 ? lowest.search() : null;
+  shelves.push({ shelf: 'featured', level: controls / levels.controls, search: () => FEATURED });
+  const [lowest] = shelves.filter(({ shelf, level }) => level < 1 && !resting(shelf)).sort((a, b) => a.level - b.level);
+  return lowest ? { ...lowest.search(), shelf: lowest.shelf } : null;
+}
+
+/**
+ * Remembers which shelves came up empty. One bad haul means little, but a theme that has run out of new
+ * pictures must not keep all the others waiting, so each miss in a row rests it twice as long.
+ */
+export function createRests(now: () => number) {
+  const rests = new Map<string, { misses: number; until: number }>();
+  return {
+    resting: (shelf: string): boolean => (rests.get(shelf)?.until ?? 0) > now(),
+    record(shelf: string, added: number): void {
+      if (added > 0) return void rests.delete(shelf);
+      const misses = (rests.get(shelf)?.misses ?? 0) + 1;
+      rests.set(shelf, { misses, until: now() + Math.min(60, 2 ** (misses - 1)) * 60_000 });
+    },
+  };
 }
 
 export interface Batch {
@@ -91,13 +108,15 @@ export function startRestocking(
   let timer: ReturnType<typeof setTimeout>;
   let stopped = false;
   let failures = 0;
+  const rests = createRests(ctx.now);
   const tick = async () => {
     let wait = 5_000;
     try {
-      const search = nextSearch(ctx, levels);
+      const search = nextSearch(ctx, levels, rests.resting);
       if (search) {
         const batch = await runSearch(search, options);
         const added = addCards(ctx, batch.accepted);
+        rests.record(search.shelf, added);
         log(`stocked ${added} of ${batch.fetched} from ${search.vein || search.theme}`);
       } else {
         wait = 60_000;
