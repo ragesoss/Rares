@@ -4,6 +4,7 @@
  * beyond that, so the words and the numbers are ready-made: `scripts/art.ts` draws them.
  */
 import { readFileSync } from 'node:fs';
+import { Worker } from 'node:worker_threads';
 import jpeg from 'jpeg-js';
 import { type Place, TILTS, arrange, tableRatio } from '../shared/arrange.ts';
 import { imageUrl } from '../shared/rules.ts';
@@ -139,15 +140,30 @@ export interface PosterOptions {
   art: string;
   userAgent: string;
   fetch?: typeof fetch;
+  draw?: typeof drawAside;
   /** How many to remember. Links from the last few days get looked at over and over. */
   memory?: number;
 }
 
 /** Whoever has just been turned down shouldn't be back at the door the next second. */
 const PAUSE = 5 * 60_000;
+/** A chat gives up on a picture after a few seconds, so there's no point in standing in a longer line than this. */
+const LINE = 8;
 
-export function createPoster({ art, userAgent, fetch: get = fetch, memory = 60 }: PosterOptions) {
+/** It takes half a second, and the game has a single thread, so everybody would be waiting for it. This borrows another. */
+const drawAside = (art: Uint8Array, files: readonly Uint8Array[]): Promise<Uint8Array> =>
+  new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./poster-worker.ts', import.meta.url), { workerData: { art, files } });
+    worker.once('message', resolve);
+    worker.once('error', reject);
+    worker.once('exit', () => reject(new Error('The picture never came')));
+  });
+
+export function createPoster({ art, userAgent, fetch: get = fetch, draw = drawAside, memory = 60 }: PosterOptions) {
   const made = new Map<string, Promise<Uint8Array>>();
+  /** The last one in line. They are made one after the other, however many are asked for at once. */
+  let last: Promise<unknown> = Promise.resolve();
+  let waiting = 0;
   const make = async (cards: readonly CardRow[]): Promise<Uint8Array> => {
     const files: Uint8Array[] = [];
     // One after the other: Wikimedia asks clients not to come running from all sides at once.
@@ -156,13 +172,16 @@ export function createPoster({ art, userAgent, fetch: get = fetch, memory = 60 }
       if (!response.ok) throw new Error(`${card.title}: ${response.status}`);
       files.push(new Uint8Array(await response.arrayBuffer()));
     }
-    return drawPoster(readFileSync(art), files);
+    return draw(readFileSync(art), files);
   };
   return (cards: readonly CardRow[]): Promise<Uint8Array> => {
     const key = cards.map((card) => card.id).join();
     let poster = made.get(key);
     if (!poster) {
-      poster = make(cards);
+      if (waiting >= LINE) return Promise.reject(new Error('Too many pictures at once'));
+      waiting++;
+      poster = last.then(() => make(cards)).finally(() => waiting--);
+      last = poster.catch(() => {});
       const [attempt, forget] = [poster, () => void (made.get(key) === attempt && made.delete(key))];
       attempt.catch(() => setTimeout(forget, PAUSE).unref());
     }

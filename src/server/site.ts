@@ -9,6 +9,7 @@ import { compress } from 'hono/compress';
 import { type AppOptions, createApp } from './app.ts';
 import { type NewCard, fetchFile, isGone, toNewCard } from './commons.ts';
 import type { Context } from './context.ts';
+import { PACK_SIZE } from '../shared/rules.ts';
 import { type HouseFive, loadHouse } from './hosts.ts';
 import { networkOf } from './limits.ts';
 import { addCards } from './cards.ts';
@@ -77,9 +78,16 @@ export function openSite(ctx: Context, onClose: () => void, extras: Pick<AppOpti
 
   if (env.RESTOCK !== 'off') {
     // Chats give up on a link's picture after a few seconds, so have today's ready before anybody asks.
-    const warmUp = () => void poster(peek(ctx, 'today')?.cards ?? []).catch((error: unknown) => console.warn(`No picture for today’s link yet (${(error as Error).message})`));
-    warmUp();
-    setInterval(warmUp, 600_000).unref();
+    const warmUp = async () => {
+      try {
+        const cards = peek(ctx, 'today')?.cards ?? [];
+        if (cards.length === PACK_SIZE) await poster(cards);
+      } catch (error) {
+        console.warn(`No picture for today’s link yet (${(error as Error).message})`);
+      }
+    };
+    void warmUp();
+    setInterval(() => void warmUp(), 600_000).unref();
   }
 
   const site = new Hono();

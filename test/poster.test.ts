@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import jpeg from 'jpeg-js';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { POSTER, createPoster, drawPoster } from '../src/server/poster.ts';
+import { POSTER, type PosterOptions, createPoster, drawPoster } from '../src/server/poster.ts';
 import { card, createWorld, stockWorld } from './helpers.ts';
 
 const art = `${import.meta.dirname}/../data/poster.jpg`;
@@ -35,13 +35,15 @@ describe('the picture for a link', () => {
 });
 
 describe('making them', () => {
-  const setUp = (answer: (url: string) => Response, memory?: number) => {
+  /** Drawing takes a while, and what comes out has been looked at above. */
+  const draw = async () => new Uint8Array(20_000);
+  const setUp = (answer: (url: string) => Response, options: Partial<PosterOptions> = {}) => {
     const asked: string[] = [];
     const world = createWorld();
     stockWorld(world);
     const cards = [1, 2, 3, 4, 5].map((id) => card(world, id));
     const get = (async (url: string) => (asked.push(url), answer(url))) as unknown as typeof fetch;
-    return { asked, cards, world, poster: createPoster({ art, userAgent: 'test', fetch: get, memory }) };
+    return { asked, cards, world, poster: createPoster({ art, userAgent: 'test', fetch: get, draw, ...options }) };
   };
   const picture = () => new Response(files[0]! as Uint8Array<ArrayBuffer>);
 
@@ -53,6 +55,40 @@ describe('making them', () => {
     expect(asked[0]).toContain('/500px-');
     await poster(cards.toReversed());
     expect(asked).toHaveLength(10);
+  });
+
+  it('happens one after the other, and not at all for somebody at the end of a long line', async () => {
+    let [now, most] = [0, 0];
+    const world = createWorld();
+    stockWorld(world);
+    const five = (index: number) => [1, 2, 3, 4, 5].map((id) => card(world, index * 5 + id));
+    const get = (async () => {
+      most = Math.max(most, ++now);
+      await new Promise((next) => setTimeout(next, 1));
+      now--;
+      return picture();
+    }) as unknown as typeof fetch;
+    const poster = createPoster({ art, userAgent: 'test', fetch: get, draw });
+    const results = await Promise.allSettled(Array.from({ length: 10 }, (_, index) => poster(five(index))));
+    expect(most).toBe(1);
+    expect(results.map((result) => result.status)).toEqual([...Array.from({ length: 8 }, () => 'fulfilled'), 'rejected', 'rejected']);
+    // Nobody holds that against them once the line is gone.
+    await expect(poster(five(9))).resolves.toBeInstanceOf(Uint8Array);
+  });
+
+  it('leaves the game to go on meanwhile', async () => {
+    const { cards, poster } = setUp(picture, { draw: undefined });
+    const start = performance.now();
+    let [longest, before] = [0, start];
+    const others = setInterval(() => {
+      const now = performance.now();
+      [longest, before] = [Math.max(longest, now - before), now];
+    }, 5);
+    const drawn = await poster(cards);
+    const [end] = [performance.now(), clearInterval(others)];
+    expect(jpeg.decode(drawn, { useTArray: true })).toMatchObject(POSTER);
+    // However slow this machine is, nobody had to wait for more than a small part of it.
+    expect(Math.max(longest, end - before)).toBeLessThan((end - start) / 2);
   });
 
   it('is tried again after it failed, but not at once', async () => {
@@ -73,7 +109,7 @@ describe('making them', () => {
   });
 
   it('is forgotten when there are too many, longest unused first', async () => {
-    const { asked, cards, poster } = setUp(picture, 2);
+    const { asked, cards, poster } = setUp(picture, { memory: 2 });
     const [a, b, c] = [cards, cards.toReversed(), cards.toSpliced(0, 2, cards[1]!, cards[0]!)];
     for (const five of [a, b, a, c]) await poster(five);
     expect(asked).toHaveLength(15);
