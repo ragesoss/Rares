@@ -145,6 +145,8 @@ export async function fetchBatch(query: string, options: FetchOptions): Promise<
  * a thumbnail, or just its name.
  */
 export function fileTitle(text: string): string | null {
+  // No address on Commons is this long, not even one that has a long name in it twice.
+  if (text.length > 4_000) return null;
   let name = text.trim();
   if (/^https?:/i.test(name)) {
     const { hostname, pathname, hash } = URL.canParse(name) ? new URL(name) : { hostname: '', pathname: '', hash: '' };

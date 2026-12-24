@@ -171,6 +171,11 @@ describe('a file somebody picked by hand', () => {
     expect(fileTitle(text)).toBe(title);
   });
 
+  it('has a name that ends somewhere', () => {
+    expect(fileTitle(`https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/${'%C3%A9'.repeat(118)}.jpg/960px-${'%C3%A9'.repeat(118)}.jpg`)).toBe(`File:É${'é'.repeat(117)}.jpg`);
+    expect(fileTitle('File:a'.repeat(10_000))).toBeNull();
+  });
+
   const answer = (body: unknown) => {
     const asked: URL[] = [];
     const get = (async (url: string) => (asked.push(new URL(url)), Response.json(body))) as unknown as typeof fetch;

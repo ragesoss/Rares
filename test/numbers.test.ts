@@ -68,6 +68,16 @@ it('counts people from the day they joined to the day they left', async () => {
   expect(numbers(world).groups.list).toMatchObject([{ people: 2, days: [2, 3, 2] }]);
 });
 
+it('doesn’t forget the first days of somebody who left and came back', async () => {
+  const world = hostedWorld(3);
+  const { code, people: [ann, bob] } = await friends(world, 'Ann', 'Bob');
+  for (const player of [ann!, bob!]) play(world, player);
+  world.advance(DAY);
+  leaveGroup(world, bob!, code);
+  joinGroup(world, bob!, code);
+  expect(numbers(world).groups.list).toMatchObject([{ people: 2, days: [2, 0] }]);
+});
+
 it('sees one group lead to another, and leaves practice groups out', async () => {
   const world = hostedWorld(2);
   const { people: [, bob] } = await friends(world, 'Ann', 'Bob');
@@ -87,7 +97,8 @@ it('ignores days that were only played after they had ended', async () => {
   const first = dayOf(world.now());
   world.advance(DAY);
   keepCard(world, bob!, look(world, bob!, first).cards[0]!.id, first);
+  guess(world, reload(world, bob!), first, [['host', 102], [ann!.id, 101]]);
   const { days, groups } = numbers(world);
-  expect(days.at(-2)).toMatchObject({ day: addDays(dayOf(world.now()), -1), plays: 1 });
+  expect(days.at(-2)).toMatchObject({ day: addDays(dayOf(world.now()), -1), plays: 1, guesses: 1 });
   expect(groups.list[0]!.days).toEqual([1, 0]);
 });
