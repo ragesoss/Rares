@@ -22,7 +22,7 @@ export function Report({ cards, pack, onClose, onDone }: {
   const [chosen, setChosen] = useState<number | null>(cards.length === 1 ? cards[0]!.id : null);
   const [busy, setBusy] = useState(false);
   const send = async (reason: ReportReason) => {
-    if (chosen === null) return;
+    if (chosen === null || busy) return;
     setBusy(true);
     try {
       const { pulled, table } = await api.report(chosen, reason, pack);
@@ -48,7 +48,7 @@ export function Report({ cards, pack, onClose, onDone }: {
       )}
       <div className="report-reasons">
         {REASONS.map((reason) => (
-          <button key={reason.id} type="button" disabled={chosen === null || busy} onClick={() => send(reason.id)}>
+          <button key={reason.id} type="button" disabled={chosen === null} aria-disabled={busy} onClick={() => send(reason.id)}>
             <strong>{reason.label}</strong>
             <span>{reason.more}</span>
           </button>

@@ -70,7 +70,7 @@ export function Binder({ me, config }: { me: Me; config: Config }) {
             <p className="fine">
               {picking
                 ? 'Tap cards below to put them in or take them out.'
-                : <>{top.length > 0 ? 'This is what people see' : 'Pick the cards people see'} on <Link to={`/p/${me.id}`}>your page</Link>.</>}
+                : <>{top.length > 0 ? 'This is what people see' : 'Pick the cards people see'} on <Link to={`/p/${me.page}`}>your page</Link>.</>}
             </p>
           </section>
           <Chips

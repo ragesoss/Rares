@@ -21,11 +21,15 @@ export async function send(text: string, url: string | null, next = 'Copied. Now
 
 export const canSendPicture = (picture: File): boolean => hasSheet() && navigator.canShare?.({ files: [picture] }) === true;
 
-export async function sendPicture(picture: File, text: string): Promise<void> {
+/** Whether that went well. Changing one's mind counts. */
+export async function sendPicture(picture: File, text: string): Promise<boolean> {
   try {
     await navigator.share({ files: [picture], text });
+    return true;
   } catch (error) {
-    if (!changedTheirMind(error)) toast('That didn’t work. Save the picture and post it by hand.');
+    if (changedTheirMind(error)) return true;
+    toast('That didn’t work. Save the picture and post it by hand.');
+    return false;
   }
 }
 

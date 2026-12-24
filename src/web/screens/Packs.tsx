@@ -5,7 +5,7 @@ import type { FeedEvent, Me, SealedPack } from '../../shared/types.ts';
 import { tierName } from '../../shared/rules.ts';
 import { api } from '../api.ts';
 import { Wrapper } from '../art/Wrapper.tsx';
-import { Link, Player, Problem, RankMeter, Waiting } from '../components/Bits.tsx';
+import { Link, Problem, RankMeter, Waiting } from '../components/Bits.tsx';
 import { MiniCard } from '../components/Card.tsx';
 import { Dialog } from '../components/Dialog.tsx';
 import { count, plural } from '../format.ts';
@@ -121,7 +121,7 @@ function Away({ unseen, friends }: { unseen: number; friends: number }) {
                   <MiniCard card={event.card} />
                   {event.kind === 'friend' ? (
                     <p>
-                      <strong>{event.by ? <Player player={event.by} /> : 'A friend'} kept this one</strong>
+                      <strong>{event.by?.name ?? 'Somebody'} kept this one</strong>
                       {event.pack && <Link to={`/guess/${event.pack}`}>See the five</Link>}
                     </p>
                   ) : <p>

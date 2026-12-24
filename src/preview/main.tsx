@@ -95,9 +95,14 @@ async function openServer() {
   };
 }
 
-const opening = openServer();
+let opening: ReturnType<typeof openServer> | null = null;
+/** Once it's open it stays open. If something didn't load, whoever asks next gets another try. */
+const server = () => (opening ??= openServer().catch((error: unknown) => {
+  opening = null;
+  throw error;
+}));
 useHashes();
-setTransport(async (path, init) => (await opening).handle(new Request(new URL(path, 'http://rares.local'), init), init.method !== 'GET'));
+setTransport(async (path, init) => (await server()).handle(new Request(new URL(path, 'http://rares.local'), init), init.method !== 'GET'));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -16,7 +16,11 @@ export function PostDialog({ drawing, link, onClose }: {
 }) {
   const [picture, setPicture] = useState<{ file: File; url: string } | null>(null);
   const [failed, setFailed] = useState(0);
+  /** Sending it didn't work out, so it has to go by hand. */
+  const [byHand, setByHand] = useState(false);
   useEffect(() => {
+    // Once more by itself, and after that only when somebody asks for it.
+    if (failed > 1) return;
     let url: string | null = null;
     let live = true;
     drawPost({ ...drawing, address: link && new URL(link).host }).then(
@@ -46,8 +50,8 @@ export function PostDialog({ drawing, link, onClose }: {
       </div>
       {picture && (
         <div className="buttons">
-          {canSendPicture(picture.file) ? (
-            <button type="button" className="button button-big" onClick={() => void sendPicture(picture.file, text)}><Icons.Send size={20} /> Send it</button>
+          {canSendPicture(picture.file) && !byHand ? (
+            <button type="button" className="button button-big" onClick={async () => setByHand(!(await sendPicture(picture.file, text)))}><Icons.Send size={20} /> Send it</button>
           ) : (
             <>
               <a className="button" href={picture.url} download={picture.file.name}><Icons.Save size={18} /> Save the picture</a>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { imageUrl } from '../../shared/rules.ts';
 import type { PastDay } from '../../shared/types.ts';
 import { api } from '../api.ts';
@@ -13,7 +13,10 @@ export function Days() {
   const [days, setDays] = useState<PastDay[] | null>(null);
   const [end, setEnd] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const busy = useRef(false);
   const load = async (before?: string) => {
+    if (busy.current) return;
+    busy.current = true;
     setProblem(null);
     try {
       const more = await api.pastDays(before);
@@ -22,6 +25,7 @@ export function Days() {
     } catch (error) {
       setProblem(messageOf(error));
     }
+    busy.current = false;
   };
   useEffect(() => void load(), []);
   return (
