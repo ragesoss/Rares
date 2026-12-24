@@ -31,6 +31,30 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
+test('no name is too long for a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/daily');
+  await page.getByRole('button', { name: 'Open today’s five' }).last().click();
+  await choose(page, ['left', 'right', 'left', 'right'], 'Moving');
+  await expect(page.getByRole('heading', { name: 'The Daily Five so far' })).toBeVisible();
+  const { id } = await (await page.request.get('/api/me')).json();
+  const [{ card }] = await (await page.request.get('/api/binder')).json();
+
+  const long = 'Lichtbildwerkstättenverzeichnis'.repeat(3);
+  await page.route('**/api/**', async (route) => {
+    const response = await route.fetch();
+    // The gallery may still be empty, depending on what the other tests have kept so far.
+    const text = route.request().url().includes('/api/gallery') ? JSON.stringify({ cards: [card], total: 1, next: null }) : await response.text();
+    await route.fulfill({ response, body: text.replace(/"(name|author|description|made)":"(?:[^"\\]|\\.)*"/g, `"$1":"${long}"`) });
+  });
+  for (const path of ['/daily', '/binder', '/gallery', '/finders', `/p/${id}`, `/card/${card.id}`]) {
+    await page.goto(path);
+    await expect(page.getByText(long).or(page.getByAltText(long)).first()).toBeAttached();
+    await page.waitForTimeout(300);
+    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${path} scrolls sideways`).toBeLessThanOrEqual(0);
+  }
+});
+
 test('links shared elsewhere come with a title and a picture', async ({ request }) => {
   const home = await (await request.get('/')).text();
   expect(home).toContain('<meta property="og:image"');

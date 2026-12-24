@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { SqlJs } from 'sql.js/dist/sql-wasm-inline.js';
 import { loadSqlite, openInBrowser } from '../src/preview/sqlite.ts';
-import { type PreviewCard, dump, passTime, restore, tastes, topUp } from '../src/preview/world.ts';
+import { type PreviewCard, clearOut, dump, passTime, restore, tastes, topUp } from '../src/preview/world.ts';
 import { createCrowd } from '../src/server/crowd.ts';
 import { dailyState } from '../src/server/daily.ts';
 import type { PackRow } from '../src/server/db.ts';
@@ -54,6 +54,33 @@ describe('a small box of pictures', () => {
     for (const { card } of binder(world, player.id)) expect(card.tier).toBeGreaterThan(0);
   });
 
+  it('lets go of cards whose pictures the next edition leaves out', async () => {
+    const world = createWorld(5);
+    const cards = smallBox(20);
+    addCards(world, cards);
+    const crowd = await createCrowd(world, 12, tastes(cards));
+    passTime(world, crowd, 30);
+    const player = await join(world);
+    for (let turn = 0; turn < 6; turn++) {
+      const pack = dealTable(world, reload(world, player))[turn % 3]!;
+      world.advance(30_000);
+      playPack(world, reload(world, player), pack.id, { choices: [1, 0, 1, 0], ms: [900, 900, 900, 900], reaction: 'funny' });
+    }
+    const shown = () => [
+      ...dealTable(world, reload(world, player)).flatMap((pack) => pack.cards.map((entry) => entry.id)),
+      ...dailyState(world, reload(world, player)).pack!.cards.map((entry) => entry.id),
+      ...binder(world, player.id).map((entry) => entry.card.id),
+    ];
+    const before = shown();
+    expect(before).toHaveLength(15 + 5 + 6);
+    // One in every pack, one in today's five and one from the binder.
+    const gone = new Set([0, 5, 10, 15, 20].map((index) => before[index]!));
+    const next = dump(world.db, dayOf(world.now()));
+    next.tables.cards!.rows = next.tables.cards!.rows.filter((row) => !gone.has(row[next.tables.cards!.columns.indexOf('id')] as number));
+    clearOut(world, next);
+    expect(shown()).toHaveLength(15 + 5 + 5);
+    expect(shown().filter((id) => gone.has(id))).toEqual([]);
+  });
 });
 
 describe('the game in a browser tab', () => {

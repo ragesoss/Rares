@@ -15,25 +15,29 @@ export class ApiError extends Error {
 
 type Transport = (path: string, init: { method: string; body?: string; headers: Record<string, string> }) => Promise<Response>;
 
+/** An answer that takes longer than this isn't coming. The server doesn't mind being asked again. */
+const PATIENCE = 20_000;
+
 /** The preview runs the whole server inside the page and swaps this out. */
-let transport: Transport = (path, init) => fetch(path, init);
+let transport: Transport = (path, init) => fetch(path, { ...init, signal: AbortSignal.timeout(PATIENCE) });
 export const setTransport = (next: Transport): void => void (transport = next);
 
 async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
-  let response: Response;
+  let refusal: ApiError;
   try {
-    response = await transport(path, {
+    const response = await transport(path, {
       method,
       body: body === undefined ? undefined : JSON.stringify(body),
       headers: { ...(body !== undefined && { 'Content-Type': 'application/json' }), ...headers },
     });
+    if (response.ok) return (await response.json()) as T;
+    const { error = 'server', message = 'Something broke on our side. Try again in a moment.' } = await response.json().catch(() => ({}));
+    refusal = new ApiError(response.status, error, message);
   } catch {
+    // No answer, or one that broke off halfway.
     throw new ApiError(0, 'offline', 'Can’t reach Rares. Check your connection and try again.');
   }
-  const data: unknown = await response.json().catch(() => null);
-  if (response.ok) return data as T;
-  const problem = (data ?? {}) as { error?: string; message?: string };
-  throw new ApiError(response.status, problem.error ?? 'server', problem.message ?? 'Something broke on our side. Try again in a moment.');
+  throw refusal;
 }
 
 const get = <T>(path: string) => call<T>('GET', path);

@@ -77,8 +77,8 @@ function Archive({ days }: { days: CrownedDay[] }) {
 }
 
 export function DailyOn({ day, shareUrl }: { day: string; shareUrl: string | null }) {
-  useTitle(`The Daily Five, ${longDay(day)}`);
   const { data, problem, retry } = useLoad(() => api.dailyOn(day), [day]);
+  useTitle(data ? `The Daily Five, ${longDay(data.day)}` : 'The Daily Five');
   return (
     <main className="page daily">
       {problem ? <Problem message={problem} onRetry={retry} /> : data ? <Results result={data} shareUrl={shareUrl} /> : <Waiting />}

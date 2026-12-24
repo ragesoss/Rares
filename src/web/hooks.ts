@@ -1,5 +1,6 @@
 import { type DependencyList, useCallback, useEffect, useRef, useState } from 'react';
-import { messageOf } from './store.ts';
+import { ApiError } from './api.ts';
+import { complain, messageOf } from './store.ts';
 
 /** Load something when the inputs change, ignoring answers that arrive after they have changed again. */
 export function useLoad<T>(load: () => Promise<T>, inputs: DependencyList) {
@@ -11,7 +12,12 @@ export function useLoad<T>(load: () => Promise<T>, inputs: DependencyList) {
     setProblem(null);
     load().then(
       (value) => mine === turn.current && setData(value),
-      (error: unknown) => mine === turn.current && setProblem(messageOf(error)),
+      (error: unknown) => {
+        if (mine !== turn.current) return;
+        setProblem(messageOf(error));
+        // This also starts them afresh, so that trying again works.
+        if (error instanceof ApiError && error.status === 401) complain(error);
+      },
     );
   }, inputs);
   useEffect(() => {

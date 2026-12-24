@@ -108,6 +108,7 @@ function deal(ctx: Context, player: PlayerRow, theme: ThemeId): PackRow | null {
     reaction: null,
     ms: null,
     counted: 1,
+    outcome: null,
   };
   ctx.db.run(
     'INSERT INTO packs (id, player_id, theme, tier, cards, control_id, dealt_at, held_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -239,10 +240,15 @@ export function playPack(ctx: Context, player: PlayerRow, packId: string, play: 
     'SELECT * FROM packs WHERE id = ? AND player_id = ? AND day IS NULL AND origin IS NULL', packId, player.id,
   );
   if (!pack) throw new GameError(409, 'gone', 'That pack went back in the box. Here are some new ones.');
-  if (pack.played_at !== null) throw new GameError(409, 'played', 'You already played that pack.');
-
-  const ids = parseIds(pack.cards);
-  const { duels, kept } = replay(ids, play.choices);
+  const { duels, kept } = replay(parseIds(pack.cards), play.choices);
+  const answer = (played: PackRow): Omit<Reveal, 'table'> => {
+    const reveal = lookBack(ctx, played, kept);
+    return { ...reveal, friend: null, share: reveal.points > 0 ? pack.id : null };
+  };
+  if (pack.played_at !== null) {
+    if (isRepeat(ctx, pack, play)) return answer(pack);
+    throw new GameError(409, 'played', 'You already played that pack.');
+  }
   const keptIsControl = kept === pack.control_id;
   if (!hold(ctx, pack).has(kept)) {
     const judged = seen(ctx, pack).has(kept);
@@ -258,7 +264,6 @@ export function playPack(ctx: Context, player: PlayerRow, packId: string, play: 
   return transaction(db, () => {
     const before = loadCards(ctx, [kept])[0]!;
     let outcome: Outcome;
-    let to = before.tier;
     if (isRushed(ctx, player, pack)) {
       outcome = 'rushed';
       db.run('UPDATE cards SET held_by = NULL WHERE held_by = ?', pack.id);
@@ -274,16 +279,22 @@ export function playPack(ctx: Context, player: PlayerRow, packId: string, play: 
       keep(ctx, player, before, play.reaction, before.tier, null);
     } else {
       outcome = before.tier === TIER.common ? 'found' : 'raised';
-      to = before.tier + 1;
+      const to = before.tier + 1;
       db.run('UPDATE cards SET held_by = NULL WHERE id = ?', kept);
       retire(ctx, pack.id);
       if (pack.control_id !== null) db.run('UPDATE cards SET upsets = upsets + 1 WHERE id = ?', kept);
       climb(ctx, before, to, player.id, null);
       keep(ctx, player, before, play.reaction, to, null);
     }
-    const reveal = conclude(ctx, player, pack, play, { duels, kept, outcome, from: before.tier, to });
-    return { ...reveal, friend: null, share: reveal.points > 0 ? pack.id : null };
+    return answer(conclude(ctx, player, pack, play, { duels, kept, outcome }));
   });
+}
+
+/** The very same play again: the answer to the first one never reached the player. */
+export function isRepeat(ctx: Context, pack: PackRow, play: Pick<Play, 'choices' | 'reaction'>): boolean {
+  const { duels } = replay(parseIds(pack.cards), play.choices);
+  const winners = ctx.db.all<{ winner: number }>('SELECT winner FROM duels WHERE pack_id = ? ORDER BY round', pack.id);
+  return pack.reaction === play.reaction && duels.every((duel, index) => duel.winner === winners[index]?.winner);
 }
 
 /**
@@ -293,34 +304,42 @@ export function playPack(ctx: Context, player: PlayerRow, packId: string, play: 
 export const isRushed = (ctx: Context, player: PlayerRow, pack: PackRow): boolean =>
   ctx.now() - Math.max(pack.dealt_at, playerById(ctx, player.id)!.last_played) < MIN_PACK_MS;
 
-/** Write down what happened in a pack and gather everything its player may now know. */
+/** Write down what happened in a pack. */
 export function conclude(
   ctx: Context,
   player: PlayerRow,
   pack: PackRow,
   play: Play,
-  result: { duels: ReturnType<typeof replay>['duels']; kept: number; outcome: Outcome; from: number; to: number },
-): Omit<Reveal, 'table' | 'friend' | 'share'> {
+  result: { duels: ReturnType<typeof replay>['duels']; kept: number; outcome: Outcome },
+): PackRow {
   const { db } = ctx;
-  const { kept, outcome, from, to } = result;
+  const { kept, outcome } = result;
   const now = ctx.now();
-  const ids = parseIds(pack.cards);
   const counted = outcome !== 'rushed';
   recordDuels(ctx, player, pack, result.duels, play.ms, counted);
-  for (const id of ids) db.run('INSERT OR IGNORE INTO seen (player_id, card_id) VALUES (?, ?)', player.id, id);
+  for (const id of parseIds(pack.cards)) db.run('INSERT OR IGNORE INTO seen (player_id, card_id) VALUES (?, ?)', player.id, id);
   db.run(
-    'UPDATE packs SET played_at = ?, kept_id = ?, reaction = ?, ms = ?, counted = ? WHERE id = ?',
-    now, play.reaction === null ? null : kept, play.reaction, play.ms.reduce((sum, ms) => sum + ms, 0), counted ? 1 : 0, pack.id,
+    'UPDATE packs SET played_at = ?, kept_id = ?, reaction = ?, ms = ?, counted = ?, outcome = ? WHERE id = ?',
+    now, play.reaction === null ? null : kept, play.reaction, play.ms.reduce((sum, ms) => sum + ms, 0), counted ? 1 : 0, outcome, pack.id,
   );
   db.run('UPDATE players SET packs = packs + ?, last_played = ? WHERE id = ?', counted ? 1 : 0, now, player.id);
+  return db.get<PackRow>('SELECT * FROM packs WHERE id = ?', pack.id)!;
+}
 
+/** Everything a player may know about a pack once they have finished it. */
+export function lookBack(ctx: Context, pack: PackRow, kept: number): Omit<Reveal, 'table' | 'friend' | 'share'> {
+  const ids = parseIds(pack.cards);
   const cards = new Map(loadCards(ctx, ids).map((row) => [row.id, toCard(ctx, row)]));
+  const outcome = pack.outcome ?? 'kept';
+  const climbed = outcome === 'found' || outcome === 'raised';
+  // Worked out from the pack, because the card may have climbed further since.
+  const from = outcome === 'found' ? TIER.common : climbed ? pack.tier : cards.get(kept)!.tier;
   return {
     outcome,
     kept: cards.get(kept)!,
     from,
-    to,
-    reaction: play.reaction,
+    to: climbed ? from + 1 : from,
+    reaction: pack.reaction as Reaction | null,
     others: ids.filter((id) => id !== kept).flatMap((id) => cards.get(id) ?? []),
     control: pack.control_id === null ? null : { id: pack.control_id, kept: kept === pack.control_id },
     points: outcome === 'rushed' || outcome === 'tossed' ? 0 : KEEP_POINTS,

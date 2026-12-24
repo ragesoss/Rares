@@ -43,6 +43,19 @@ it('can only be played once a day', async () => {
   expect(() => vote(player, 3)).toThrow(/already played/);
 });
 
+it('gives a lost answer again, even when the day has ended in the meantime', async () => {
+  const player = await join(world);
+  const day = today();
+  const cards = JSON.parse(rollOver(world)!.cards) as number[];
+  const play = { choices: choicesFor(cards, 2), ms: [1, 1, 1, 1], reaction: 'moving' as const, cards };
+  const answer = playDaily(world, player, day, play);
+  expect(playDaily(world, reload(world, player), day, play)).toEqual(answer);
+  expect(me(world, player.id)).toMatchObject({ kept: 1, streak: 1 });
+  world.advance(DAY);
+  expect(playDaily(world, reload(world, player), day, play)).toMatchObject({ day, closed: true, plays: 1, mine: { kept: 2 } });
+  expect(() => playDaily(world, reload(world, player), day, { ...play, choices: choicesFor(cards, 3) })).toThrow(/has closed/);
+});
+
 it('says how many others agreed with each choice', async () => {
   const players = [await join(world), await join(world), await join(world)];
   vote(players[0]!, 1);

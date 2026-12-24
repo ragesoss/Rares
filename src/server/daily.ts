@@ -18,7 +18,7 @@ import type { CrownedDay, DailyResult, DailyState } from '../shared/types.ts';
 import { loadCards, parseIds, toBlind, toCard } from './cards.ts';
 import { type Context, GameError, randomId } from './context.ts';
 import { type CardRow, type CardState, type PackRow, type PlayerRow, transaction } from './db.ts';
-import { climb, keep, recordDuels } from './packs.ts';
+import { climb, isRepeat, keep, recordDuels } from './packs.ts';
 import { award, liveStreak, tidy } from './players.ts';
 
 interface DailyRow {
@@ -190,8 +190,10 @@ export interface DailyPlay {
 export function playDaily(ctx: Context, player: PlayerRow, day: string, play: DailyPlay): DailyResult {
   return transaction(ctx.db, () => {
     const row = rollOver(ctx);
+    const before = playOf(ctx, player.id, day);
+    if (before && isRepeat(ctx, before, play)) return dailyResult(ctx, player, day);
     if (!row || day !== row.day) throw new GameError(409, 'closed', 'That Daily Five has closed. Today has a new one.');
-    if (playOf(ctx, player.id, day)) throw new GameError(409, 'played', 'You already played today.');
+    if (before) throw new GameError(409, 'played', 'You already played today.');
     const ids = parseIds(row.cards);
     if (play.cards && play.cards.join() !== ids.join()) {
       throw new GameError(409, 'changed', 'One of those pictures was just pulled from play, so today’s five has changed. Have another go.');

@@ -189,7 +189,49 @@ describe('keeping a card', () => {
     const play = { choices: choicesFor([0, 1, 2, 3, 4], 0), ms: [1, 1, 1, 1], reaction: 'funny' as const };
     expect(() => playPack(world, stranger, pack.id, play)).toThrow(/went back/);
     playPack(world, player, pack.id, play);
-    expect(() => playPack(world, reload(world, player), pack.id, play)).toThrow(/already played/);
+    expect(() => playPack(world, reload(world, player), pack.id, { ...play, choices: [1, 0, 0, 0] })).toThrow(/already played/);
+    expect(() => playPack(world, reload(world, player), pack.id, { ...play, reaction: 'moving' })).toThrow(/already played/);
+  });
+});
+
+describe('a play that is sent again because the answer got lost', () => {
+  const PACKS = {
+    found: {},
+    raised: { tier: 2 },
+    spotted: { control: true },
+    tossed: { reaction: null },
+    rushed: { wait: 500 },
+  } satisfies Record<string, { tier?: number; control?: boolean; reaction?: null; wait?: number }>;
+
+  it.each(Object.entries(PACKS))('gets the same answer, and changes nothing: %s', async (outcome, options: { tier?: number; control?: boolean; reaction?: null; wait?: number }) => {
+    world = createWorld();
+    stockWorld(world, 60, 1);
+    const control = world.db.get<{ id: number }>(`SELECT id FROM cards WHERE state = 'control'`)!.id;
+    const five = [1, 2, options.control ? control : 3, 4, 5];
+    world.db.run(`UPDATE cards SET tier = ? WHERE id <= 5`, options.tier ?? 0);
+    const player = await join(world);
+    const pack = dealExactly(world, player, five, { control: options.control ? control : undefined });
+    const play = { choices: choicesFor(five, five[2]!), ms: [900, 900, 900, 900], reaction: options.reaction === undefined ? 'moving' as const : null };
+    const everything = () => ['players', 'cards', 'packs', 'duels', 'keeps', 'climbs', 'events', 'seen'].map((table) => world.db.all(`SELECT * FROM ${table}`));
+
+    world.advance(options.wait ?? 20_000);
+    const answer = playPack(world, reload(world, player), pack.id, play);
+    expect(answer.outcome).toBe(outcome);
+    const after = everything();
+    world.advance(20_000);
+    expect(playPack(world, reload(world, player), pack.id, play)).toEqual(answer);
+    expect(everything()).toEqual(after);
+  });
+
+  it('still says what the pick did after the card has gone further', async () => {
+    const [player, next] = [await join(world), await join(world)];
+    const pack = dealExactly(world, player, [1, 2, 3, 4, 5]);
+    const play = { choices: choicesFor([1, 2, 3, 4, 5], 3), ms: [900, 900, 900, 900], reaction: 'moving' as const };
+    world.advance(20_000);
+    playPack(world, reload(world, player), pack.id, play);
+    world.db.run('UPDATE cards SET tier = 1 WHERE id IN (6, 7, 8, 9)');
+    playFor(world, next, [3, 6, 7, 8, 9], 3);
+    expect(playPack(world, reload(world, player), pack.id, play)).toMatchObject({ outcome: 'found', from: 0, to: 1, kept: { tier: 2 } });
   });
 });
 

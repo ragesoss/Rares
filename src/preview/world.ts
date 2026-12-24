@@ -6,6 +6,7 @@ import type { NewCard } from '../server/commons.ts';
 import { type Context, shuffled } from '../server/context.ts';
 import type { CrowdOptions, createCrowd } from '../server/crowd.ts';
 import { type Db, type SqlValue, transaction } from '../server/db.ts';
+import { pull } from '../server/gallery.ts';
 import { PACK_SIZE, REACTIONS, type Reaction, TIER, addDays, dayOf, dayStart } from '../shared/rules.ts';
 import { THEMES } from '../shared/themes.ts';
 
@@ -153,4 +154,12 @@ export function topUp(db: Db, { tables }: Snapshot): void {
       forget(db, idOf(row));
     }
   });
+}
+
+/** It may also have dropped some, and a card without its picture is no use to anybody. */
+export function clearOut(ctx: Context, { tables }: Snapshot): void {
+  const { columns, rows } = tables.cards!;
+  const pictures = new Set(rows.map((row) => row[columns.indexOf('id')]));
+  const cards = ctx.db.all<{ id: number }>(`SELECT id FROM cards WHERE state != 'pulled'`);
+  for (const { id } of cards.filter((card) => !pictures.has(card.id))) pull(ctx, id);
 }

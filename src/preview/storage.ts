@@ -17,15 +17,24 @@ async function shelf(mode: IDBTransactionMode): Promise<IDBObjectStore> {
   return (await request(opening)).transaction('world', mode).objectStore('world');
 }
 
+/** Now and then a browser never answers at all, and nobody should have to wait for that. */
+const giveUp = () => new Promise<never>((_, fail) => setTimeout(fail, 4_000));
+let usable = true;
+
 export async function recall(): Promise<Saved | undefined> {
+  if (!usable) return undefined;
   try {
-    return await request<Saved | undefined>((await shelf('readonly')).get('saved'));
+    const asked = shelf('readonly').then((store) => request<Saved | undefined>(store.get('saved')));
+    return await Promise.race([asked, giveUp()]);
   } catch {
+    // There may be a binder in there that we can't see, so this visit must not write over it.
+    usable = false;
     return undefined;
   }
 }
 
 export async function remember(saved: Saved): Promise<void> {
+  if (!usable) return;
   try {
     await request((await shelf('readwrite')).put(saved, 'saved'));
   } catch {

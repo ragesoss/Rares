@@ -37,6 +37,8 @@ function settle(before: SealedPack[], after: SealedPack[]): SealedPack[] {
 }
 
 export function setTable(table: Table): void {
+  // Answers can overtake each other, and an old one would put packs back that have been played since.
+  if (state.table && table.at < state.table.at) return;
   dealtAt = Date.now();
   set({ table: { ...table, packs: settle(state.table?.packs ?? [], table.packs) }, problem: null });
 }
@@ -45,12 +47,17 @@ export function setMe(patch: Partial<Me>): void {
   if (state.table) set({ table: { ...state.table, me: { ...state.table.me, ...patch } } });
 }
 
-export async function loadTable(): Promise<void> {
-  try {
-    setTable(await api.table());
-  } catch (error) {
-    set({ problem: messageOf(error) });
-  }
+let loading = Promise.resolve();
+/** One after another: two first visits at the same moment would be two players. */
+export function loadTable(): Promise<void> {
+  loading = loading.then(async () => {
+    try {
+      setTable(await api.table());
+    } catch (error) {
+      set({ problem: messageOf(error) });
+    }
+  });
+  return loading;
 }
 
 /** After somebody has erased themselves: they are new here, and so is everything they see. */

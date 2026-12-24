@@ -22,12 +22,17 @@ export function Packs({ table, onOpen }: { table: Table; onOpen: (pack: SealedPa
   // The first two pictures of each pack are all anyone needs to start playing at once.
   useEffect(() => preload(packs.flatMap((pack) => pack.cards.slice(0, 2))), [packs]);
 
+  // Until the new ones are here the old ones stay shut, or somebody could play a pack that is already back in the box.
+  const [dealing, setDealing] = useState(false);
   const redeal = async () => {
+    if (dealing) return;
+    setDealing(true);
     try {
       setTable(await api.redeal());
     } catch (error) {
       complain(error);
     }
+    setDealing(false);
   };
 
   return (
@@ -49,7 +54,7 @@ export function Packs({ table, onOpen }: { table: Table; onOpen: (pack: SealedPa
         <Problem message="The box is empty for a moment. New pictures are on their way from Commons." onRetry={loadTable} />
       ) : (
         <>
-        <ul className="fan">
+        <ul className="fan" inert={dealing}>
           {packs.map((pack, index) => (
             <motion.li
               key={pack.id}
@@ -65,7 +70,7 @@ export function Packs({ table, onOpen }: { table: Table; onOpen: (pack: SealedPa
             </motion.li>
           ))}
         </ul>
-        {!newcomer && <button type="button" className="quiet" onClick={redeal}>Deal me different packs</button>}
+        {!newcomer && <button type="button" className="quiet" onClick={redeal} aria-disabled={dealing}>Deal me different packs</button>}
         </>
       )}
 
@@ -78,13 +83,15 @@ function DailyTeaser({ table }: { table: Table }) {
   const now = useNow();
   const today = dayOf(now);
   const left = countdown(dayStart(addDays(today, 1)) - now);
-  const { dailyPlayed, streak } = table.me;
+  const { streak } = table.me;
+  // The day can turn while this is on the screen.
+  const played = table.me.dailyPlayed && dayOf(table.at) === today;
   return (
-    <Link to="/daily" className="teaser" data-played={dailyPlayed || undefined}>
+    <Link to="/daily" className="teaser" data-played={played || undefined}>
       <Wrapper theme="daily" note={longDay(today)} />
       <span>
         <strong>The Daily Five</strong>
-        <span>{dailyPlayed ? `You’ve played. Results close in ${left}.` : `The same five for everyone. Closes in ${left}.`}</span>
+        <span>{played ? `You’ve played. Results close in ${left}.` : `The same five for everyone. Closes in ${left}.`}</span>
         {streak > 1 && <span className="streak">{streak} days in a row</span>}
       </span>
     </Link>

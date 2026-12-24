@@ -18,7 +18,7 @@ import { Finders, ProfilePage } from './screens/People.tsx';
 import { Reveal } from './screens/Reveal.tsx';
 import { Review } from './screens/Review.tsx';
 import { type Finish, Session } from './screens/Session.tsx';
-import { complain, loadTable, refreshIfOld, setMe, setTable, stillHere, toast, useStore } from './store.ts';
+import { complain, loadTable, messageOf, refreshIfOld, setMe, setTable, stillHere, toast, useStore } from './store.ts';
 
 type Play = {
   pack: SealedPack;
@@ -50,9 +50,14 @@ export function App({ notice }: { notice?: ReactNode }) {
 
   useEffect(() => void (arrival ??= arrive()).then(setOffer), []);
 
+  /** What had the keyboard's attention before a pack took over. */
+  const cameFrom = useRef<HTMLElement | null>(null);
   // The back button puts the pack down instead of leaving the site.
   const start = (next: Play) => {
-    if (!play) openPack();
+    if (!play) {
+      cameFrom.current = document.activeElement as HTMLElement | null;
+      openPack();
+    }
     setPlay(next);
   };
   const stop = useCallback(() => {
@@ -68,6 +73,12 @@ export function App({ notice }: { notice?: ReactNode }) {
   useEffect(() => setPlay(null), [path]);
   useEffect(() => {
     document.documentElement.toggleAttribute('data-playing', play !== null);
+    if (play || !cameFrom.current) return;
+    // Back to where they were. A pack that has been played is gone, though, and then Tab carries on from the top of the page.
+    const main = document.querySelector('main')!;
+    main.tabIndex = -1;
+    (main.contains(cameFrom.current) ? cameFrom.current : main).focus({ preventScroll: true });
+    cameFrom.current = null;
   }, [play !== null]);
 
   useEffect(() => {
@@ -84,7 +95,7 @@ export function App({ notice }: { notice?: ReactNode }) {
   };
 
   const abandon = (pack: SealedPack, error: unknown) => {
-    complain(error);
+    toast(messageOf(error));
     putDown(pack);
     setTurn((count) => count + 1);
     void loadTable();
@@ -188,7 +199,7 @@ export function App({ notice }: { notice?: ReactNode }) {
           onQuit={stop}
           onFinish={(finish) => finishPlay(play, finish)}
           onBroken={(card) => void (play.kind === 'pack' ? swapBroken(play.pack, card) : play.kind === 'daily' && checkDaily(play.pack, card))}
-          onReported={play.kind === 'pack' ? (next) => { setTable(next); stop(); } : undefined}
+          onReported={play.kind === 'pack' ? (next) => { setTable(next); putDown(play.pack); } : undefined}
         />
       )}
       {play?.finish && (

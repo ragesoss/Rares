@@ -288,8 +288,14 @@ function Contender({ card, slot, number, first, champion, round, onPick, onZoom,
  * and by then that click would land on whatever is underneath.
  */
 function Zoom({ card, onClose }: { card: BlindCard; onClose: () => void }) {
+  const view = useRef<HTMLButtonElement>(null);
+  const [before] = useState(() => document.activeElement as HTMLElement | null);
+  useEffect(() => {
+    view.current?.focus();
+    return () => before?.focus({ preventScroll: true });
+  }, []);
   return (
-    <button type="button" className="zoom" onClick={onClose} onPointerUp={(event) => event.pointerType === 'mouse' && onClose()} aria-label="Close the larger view" autoFocus>
+    <button ref={view} type="button" className="zoom" onClick={onClose} onPointerUp={(event) => event.pointerType === 'mouse' && onClose()} aria-label="Close the larger view">
       <img src={imageUrl(card, 1_920)} alt="" style={{ backgroundImage: `url("${imageUrl(card, playWidth())}")` }} draggable={false} />
     </button>
   );
@@ -308,6 +314,8 @@ function Verdict({ card, canToss, onZoom, onChoose }: {
     const timer = setTimeout(() => setAwake(true), 450);
     return () => clearTimeout(timer);
   }, []);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => panel.current?.focus({ preventScroll: true }), []);
   const middle = (event: MouseEvent) => {
     const box = event.currentTarget.getBoundingClientRect();
     return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
@@ -326,7 +334,7 @@ function Verdict({ card, canToss, onZoom, onChoose }: {
           </button>
         </motion.div>
       </div>
-      <div className="stage-panel verdict" style={{ pointerEvents: awake ? undefined : 'none' }}>
+      <div ref={panel} tabIndex={-1} className="stage-panel verdict" style={{ pointerEvents: awake ? undefined : 'none' }}>
         <h1>You kept this one. It’s…</h1>
         <div className="suits">
           {REACTIONS.map((reaction, index) => (

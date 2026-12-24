@@ -100,6 +100,18 @@ describe('passing a pack on', () => {
     expect(() => playFriendPack(world, sender, pack, { choices: [0, 0, 0, 0], ms: [], reaction: 'funny' })).toThrow(/Open the pack/);
   });
 
+  it.each([['kept', 2, false], ['found', 4, false], ['rushed', 4, true]] as const)('gives a lost answer again: %s', (outcome, winner, hurry) => {
+    playFor(world, sender, FIVE, 2);
+    const pack = lastPack(sender);
+    const answer = open(friend, pack, winner, { hurry });
+    expect(answer.outcome).toBe(outcome);
+    const before = [me(world, friend.id), me(world, sender.id), card(world, winner)];
+    world.advance(20_000);
+    const again = playFriendPack(world, reload(world, friend), pack, { choices: choicesFor(FIVE, winner), ms: [], reaction: 'funny' });
+    expect(again).toEqual(answer);
+    expect([me(world, friend.id), me(world, sender.id), card(world, winner)]).toEqual(before);
+  });
+
   it('keeps nothing that was rushed', () => {
     playFor(world, sender, FIVE, 2);
     expect(open(friend, lastPack(sender), 4, { hurry: true })).toMatchObject({ outcome: 'rushed', points: 0 });

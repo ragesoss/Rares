@@ -77,12 +77,16 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: i
 button:disabled { cursor: default; }
 a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1.5px; }
 :focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; border-radius: 4px; }
+/* Only ever focused by the page itself, to give Tab somewhere to start from. */
+main:focus { outline: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 h1 { font: 400 clamp(2.1rem, 5.6vw, 3.4rem) / 1.02 var(--display); text-wrap: balance; letter-spacing: -0.005em; }
 h2 { font: 400 1.5rem / 1.1 var(--display); text-wrap: balance; }
 h3 { font-weight: 720; font-size: 1.05rem; line-height: 1.25; }
 p { text-wrap: pretty; }
+/* Some names on Commons are one very long word. */
+h1, h2, h3, p, .keepers { overflow-wrap: anywhere; }
 .fine { font-size: 0.875rem; color: var(--ink-soft); }
 
 .button {
@@ -100,6 +104,7 @@ p { text-wrap: pretty; }
   color: var(--ink-soft); font-size: 0.9rem; font-weight: 560; text-decoration: underline; text-underline-offset: 0.2em; text-decoration-color: var(--line);
 }
 .quiet:hover { color: var(--ink); text-decoration-color: currentColor; }
+.quiet[aria-disabled='true'] { opacity: 0.5; cursor: default; }
 .icon-button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
 .icon-button:hover:not(:disabled) { background: var(--line); }
 .icon-button:disabled { opacity: 0.28; }

@@ -69,6 +69,8 @@ export interface Config {
 }
 
 export interface Table {
+  /** When it was put together, so one that arrives late can't undo a newer one. */
+  at: number;
   me: Me;
   packs: SealedPack[];
   config: Config;

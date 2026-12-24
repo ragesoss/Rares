@@ -2,6 +2,7 @@
  * Storage. The game is written against this small synchronous interface so the same code
  * runs on Node's built-in SQLite in production and on SQLite-in-WebAssembly in the preview.
  */
+import type { Outcome } from '../shared/types.ts';
 
 export type SqlValue = string | number | bigint | null;
 
@@ -231,6 +232,10 @@ export const MIGRATIONS: readonly string[] = [
   -- 1 for players who would rather go by their Wikimedia username than a made-up name.
   ALTER TABLE players ADD COLUMN own_name INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- How a pack turned out, so a player whose answer got lost on the way can be told again.
+  ALTER TABLE packs ADD COLUMN outcome TEXT;
+  `,
 ];
 
 export function migrate(db: Db): void {
@@ -313,4 +318,5 @@ export interface PackRow {
   reaction: string | null;
   ms: number | null;
   counted: number;
+  outcome: Outcome | null;
 }

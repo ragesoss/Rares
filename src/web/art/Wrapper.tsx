@@ -255,6 +255,14 @@ const DESIGNS: Record<ThemeId | 'daily', Design> = {
 
 export const wrapperColor = (theme: ThemeId | 'daily'): string => DESIGNS[theme].back;
 
+/** As much as goes on one line of a pack. Chinese and Japanese letters take up twice the room. */
+function fit(text: string): string {
+  const letters = [...text];
+  let room = 28;
+  const end = letters.findIndex((letter) => (room -= letter > '\u2e7f' ? 2 : 1) < 0);
+  return end === -1 ? text : `${letters.slice(0, end - 1).join('').trimEnd()}…`;
+}
+
 /** A sealed pack. `piece` renders just the torn-off strip or what is left under it. */
 export function Wrapper({ theme, note, piece, className, style }: {
   theme: ThemeId | 'daily';
@@ -303,7 +311,7 @@ export function Wrapper({ theme, note, piece, className, style }: {
           ))}
         </g>
         <text x="120" y="305" textAnchor="middle" fontFamily="Archivo Variable" fontWeight="750" fontSize="13" fill={design.note}>
-          {note ?? '5 picture cards'}
+          {note ? fit(note) : '5 picture cards'}
         </text>
         <rect width={W} height="24" fill={`url(#${id}p)`} />
         <rect y={H - 24} width={W} height="24" fill={`url(#${id}p)`} />

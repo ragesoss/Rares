@@ -9,7 +9,7 @@ import { type Db, MIGRATIONS } from '../src/server/db.ts';
 
 it('never changes a step that databases out there have already taken', () => {
   // When one of these fails, put the step back as it was and add another. A new step's print goes on the end once it ships.
-  const prints = ['499370436016913c'];
+  const prints = ['499370436016913c', 'a208d831fc33ce4e', '1c4599cd97fbbbef'];
   expect(MIGRATIONS.slice(0, prints.length).map((step) => createHash('sha256').update(step).digest('hex').slice(0, 16))).toEqual(prints);
 });
 

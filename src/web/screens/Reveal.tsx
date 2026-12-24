@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { type CSSProperties, useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { type Reaction, TIER, tierName } from '../../shared/rules.ts';
 import { themeName } from '../../shared/themes.ts';
 import type { Card, Reveal as Result, SealedPack } from '../../shared/types.ts';
@@ -29,8 +29,10 @@ export function Reveal({ finish, result, stuck, onRetry, onOpen, onClose }: {
   const [flipped, setFlipped] = useState(false);
   const tossed = finish.reaction === null;
 
+  const shownAt = useRef(0);
   useEffect(() => {
     if (!result) return;
+    shownAt.current = performance.now();
     if (result.outcome === 'spotted') sound.spotted();
     else if (result.to > result.from) sound.climb(result.to);
   }, [result]);
@@ -39,7 +41,8 @@ export function Reveal({ finish, result, stuck, onRetry, onOpen, onClose }: {
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'Escape') return onClose();
-      const pack = result?.table.packs[Number(event.key) - 1];
+      // The same keys just named the suit. A second press by accident shouldn't skip what comes of it.
+      const pack = performance.now() - shownAt.current > 900 ? result?.table.packs[Number(event.key) - 1] : undefined;
       if (pack) onOpen(pack);
     };
     addEventListener('keydown', onKey);
@@ -93,13 +96,13 @@ export function Reveal({ finish, result, stuck, onRetry, onOpen, onClose }: {
           {result && result.to > result.from && <Burst tier={result.to} />}
         </div>
 
-        {!result && stuck && (
+        {!result && (stuck ? (
           <div className="stage-panel story" role="alert">
             <h1>That didn’t go through</h1>
             <p>{stuck} Your picks are safe here.</p>
             <button type="button" className="button button-big" onClick={onRetry} autoFocus>Try again</button>
           </div>
-        )}
+        ) : <p className="stage-panel sending" role="status">Still sending…</p>)}
         {result && (
           <motion.div
             className="stage-panel story"

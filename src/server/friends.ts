@@ -9,7 +9,7 @@ import type { ThemeId } from '../shared/themes.ts';
 import { loadCards, parseIds, toBlind, toCard } from './cards.ts';
 import { type Context, GameError, randomId } from './context.ts';
 import { type PackRow, type PlayerRow, transaction } from './db.ts';
-import { type Play, climb, conclude, isRushed, keep } from './packs.ts';
+import { type Play, climb, conclude, isRepeat, isRushed, keep, lookBack } from './packs.ts';
 import { award, playerById } from './players.ts';
 
 /** The pack a link points at. A friend's copy leads back to the one it was copied from. */
@@ -68,33 +68,36 @@ export function playFriendPack(
   const pack = original(ctx, id);
   const copy = pack.player_id === player.id ? undefined : copyOf(ctx, pack, player);
   if (!copy) throw new GameError(409, 'gone', 'Open the pack first.');
-  if (copy.played_at !== null) throw new GameError(409, 'played', 'You already played that pack.');
   const { duels, kept } = replay(parseIds(pack.cards), play.choices);
+  const answer = (played: PackRow): Omit<Reveal, 'table'> => {
+    const sender = playerById(ctx, pack.player_id)!;
+    return { ...lookBack(ctx, played, kept), friend: { from: { id: sender.id, name: sender.name }, kept: pack.kept_id! }, share: pack.id };
+  };
+  if (copy.played_at !== null) {
+    if (isRepeat(ctx, copy, play)) return answer(copy);
+    throw new GameError(409, 'played', 'You already played that pack.');
+  }
 
   return transaction(ctx.db, () => {
     const before = loadCards(ctx, [kept])[0]!;
     // Not in somebody else's hands at this very moment.
     const free = before.state === 'out' || (before.state === 'pool' && before.held_by === null);
     let outcome: Outcome = 'kept';
-    let to = before.tier;
     if (isRushed(ctx, player, copy)) {
       outcome = 'rushed';
     } else if (kept === pack.control_id) {
       outcome = 'spotted';
     } else if (kept !== pack.kept_id && before.tier === TIER.common && free) {
       outcome = 'found';
-      to = TIER.uncommon;
-      climb(ctx, before, to, player.id, null);
+      climb(ctx, before, TIER.uncommon, player.id, null);
     } else {
       // Further up the ladder a friend can only buy a card one more try.
       ctx.db.run(`UPDATE cards SET state = 'pool', mulligans = 1 WHERE id = ? AND state = 'out' AND mulligans = 0`, kept);
     }
     if (outcome !== 'rushed') {
-      keep(ctx, player, before, play.reaction, to, null);
+      keep(ctx, player, before, play.reaction, outcome === 'found' ? TIER.uncommon : before.tier, null);
       award(ctx, pack.player_id, 'friend', kept, 0, 0, false, { by: player.id, pack: pack.id });
     }
-    const reveal = conclude(ctx, player, copy, play, { duels, kept, outcome, from: before.tier, to });
-    const sender = playerById(ctx, pack.player_id)!;
-    return { ...reveal, friend: { from: { id: sender.id, name: sender.name }, kept: pack.kept_id! }, share: pack.id };
+    return answer(conclude(ctx, player, copy, play, { duels, kept, outcome }));
   });
 }

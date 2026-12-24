@@ -17,7 +17,7 @@ import { setTransport } from '../web/api.ts';
 import { useHashes } from '../web/router.ts';
 import { loadSqlite, openInBrowser } from './sqlite.ts';
 import { recall, remember } from './storage.ts';
-import { CROWD_SIZE, type PreviewCard, type Snapshot, catchUp, passTime, restore, tastes, topUp } from './world.ts';
+import { CROWD_SIZE, type PreviewCard, type Snapshot, catchUp, clearOut, passTime, restore, tastes, topUp } from './world.ts';
 
 /** Filled in by the build. */
 declare const __PICTURES__: number;
@@ -53,7 +53,10 @@ async function openServer() {
   }
   const ctx = contextFor(db);
   const crowd = await createCrowd(ctx, CROWD_SIZE, tastes(world.tastes));
-  if (token) catchUp(ctx, crowd, saved!.at, (time) => (clock = time));
+  if (token) {
+    catchUp(ctx, crowd, saved!.at, (time) => (clock = time));
+    clearOut(ctx, world.snapshot);
+  }
 
   const app = createApp({
     ctx,

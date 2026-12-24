@@ -63,7 +63,7 @@ export function createApp(options: AppOptions): Hono {
   const current = (c: Http) => authenticate(ctx, sessions.read(c));
   const required = async (c: Http): Promise<PlayerRow> => {
     const player = await current(c);
-    if (!player) throw new GameError(401, 'session', 'Your session has ended. Reload to start again.');
+    if (!player) throw new GameError(401, 'session', 'We’ve lost track of who you are, so here’s a new binder. If that keeps happening, your browser may be blocking cookies.');
     if (c.req.method !== 'GET' && !allow(`act:${player.id}`, 120, 60_000)) {
       throw new GameError(429, 'slow', 'Slow down a little. The pictures aren’t going anywhere.');
     }
@@ -73,7 +73,7 @@ export function createApp(options: AppOptions): Hono {
   const table = (c: Http, player: PlayerRow): Table => {
     rollOver(ctx);
     const packs = dealTable(ctx, player);
-    return { me: me(ctx, player.id), packs, config: config(c) };
+    return { at: ctx.now(), me: me(ctx, player.id), packs, config: config(c) };
   };
 
   const app = new Hono();

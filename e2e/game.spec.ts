@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Route } from '@playwright/test';
 import { KEPT, choose, expect, openPack, picture, standIn, test } from './play.ts';
 
 test('a new player opens a pack, keeps a card and finds it in the binder', async ({ page }) => {
@@ -37,8 +37,48 @@ test('the whole pack can be played from the keyboard', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /You kept this one/ })).toBeVisible();
   await page.keyboard.press('1');
   await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+  // A number also opens the next pack, but not when it was meant for the suit and pressed twice.
+  await page.keyboard.press('1');
+  await page.waitForTimeout(1_000);
+  await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
   await page.keyboard.press('1');
   await expect(page.getByRole('heading', { name: 'Which one do you keep?' })).toBeVisible();
+});
+
+test('Tab always leads somewhere', async ({ page, hasTouch }) => {
+  const attention = page.locator(':focus');
+  const packs = page.getByRole('button', { name: /^Open the .+ pack$/ });
+  await page.goto('/');
+  const second = (await packs.nth(1).getAttribute('aria-label'))!;
+  await packs.nth(1).press('Enter');
+  await expect(page.getByRole('img', { name: 'Choice 1 of 4' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(attention).toHaveAccessibleName(second);
+
+  await page.keyboard.press('Enter');
+  for (const round of [1, 2, 3, 4]) {
+    await expect(page.getByRole('img', { name: `Choice ${round} of 4` })).toBeVisible();
+    if (round === 1 && !hasTouch) {
+      const closer = page.getByRole('button', { name: 'Look closer at picture 2' });
+      for (const key of ['Escape', 'Enter']) {
+        await closer.press('Enter');
+        await expect(attention).toHaveAccessibleName('Close the larger view');
+        await page.keyboard.press(key);
+        await expect(attention).toHaveAccessibleName('Look closer at picture 2');
+      }
+    }
+    await page.waitForTimeout(850);
+    await picture(page, 'left').press('Enter');
+  }
+  await expect(page.getByRole('heading', { name: /You kept this one/ })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(attention).toHaveAccessibleName('Beautiful');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(packs).toHaveCount(3);
+  await page.keyboard.press('Tab');
+  await expect(attention).toHaveAccessibleName(/^Open the .+ pack$/);
 });
 
 test('packs that lay around are checked before they are opened', async ({ page }) => {
@@ -101,6 +141,90 @@ test('a lost connection doesn’t lose the picks', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'That didn’t go through' })).toBeVisible();
   await page.unroute('**/api/packs/*/play');
   await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+});
+
+test('an answer that gets lost on the way is given again', async ({ page }) => {
+  await openPack(page);
+  const losses = [
+    async (route: Route) => route.fetch().then(() => route.abort('connectionreset')),
+    async (route: Route) => route.fulfill({ body: '{"outcome":"fou' }),
+  ];
+  await page.route('**/api/packs/*/play', (route) => (losses.shift() ?? ((last: Route) => last.continue()))(route));
+  await choose(page, ['right', 'right', 'left', 'left'], 'Moving');
+  for (let i = 0; i < 2; i++) {
+    await expect(page.getByRole('heading', { name: 'That didn’t go through' })).toBeVisible();
+    await page.getByRole('button', { name: 'Try again' }).click();
+  }
+  await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+  expect(await (await page.request.get('/api/me')).json()).toMatchObject({ packs: 1, kept: 1 });
+});
+
+test('somebody we no longer know starts again as one new player', async ({ page }) => {
+  await openPack(page);
+  const [, before] = [await choose(page, ['left', 'left', 'left', 'left'], 'Strange'), await (await page.request.get('/api/me')).json()];
+  await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await page.keyboard.press('1');
+  const players = new Set<string>();
+  page.on('response', async (response) => new URL(response.url()).pathname === '/api/table' && players.add((await response.json()).me.id));
+  await page.context().clearCookies();
+  await choose(page, ['left', 'left', 'left', 'left'], 'Strange');
+  await expect(page.getByText('We’ve lost track of who you are')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Open the .+ pack$/ })).toHaveCount(3);
+  await page.waitForTimeout(500);
+  expect(players.size).toBe(1);
+  expect(players).not.toContain(before.id);
+});
+
+test('packs stay shut while different ones are being dealt', async ({ page }) => {
+  await openPack(page);
+  await choose(page, ['left', 'left', 'left', 'left'], 'Strange');
+  await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+  await page.goto('/');
+  const packs = page.locator('.fan-pack');
+  await expect(packs).toHaveCount(3);
+  let answer = () => {};
+  const waiting = new Promise<void>((done) => (answer = done));
+  await page.route('**/api/table', async (route) => {
+    if (route.request().method() === 'POST') await waiting;
+    await route.continue();
+  });
+  await page.waitForTimeout(500);
+  const { x, y, width } = (await packs.first().boundingBox())!;
+  await page.getByRole('button', { name: 'Deal me different packs' }).click();
+  await page.mouse.click(x + width / 2, y + 40);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  const dealt = page.waitForResponse((response) => response.request().method() === 'POST');
+  answer();
+  await dealt;
+  await packs.first().click();
+  await choose(page, ['left', 'left', 'left', 'left'], 'Strange');
+  await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+});
+
+test('a late answer to a report leaves the next pack alone', async ({ page }) => {
+  let answer = () => {};
+  const waiting = new Promise<void>((done) => (answer = done));
+  await page.route('**/api/reports', async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  await openPack(page);
+  await expect(page.getByRole('img', { name: 'Choice 1 of 4' })).toBeVisible();
+  await page.getByRole('button', { name: 'Report a picture' }).click();
+  const dialog = page.getByRole('dialog', { name: 'What’s wrong?' });
+  await dialog.getByRole('radio', { name: 'Picture 1' }).check({ force: true });
+  await dialog.getByRole('button', { name: /upsetting/ }).click();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Put the pack down' }).click();
+  await page.getByRole('button', { name: /^Open the .+ pack$/ }).nth(1).click();
+  await expect(page.getByRole('img', { name: 'Choice 1 of 4' })).toBeVisible();
+  answer();
+  await expect(page.getByText('That picture is out of play')).toBeVisible();
+  await choose(page, ['left', 'left', 'left', 'left'], 'Strange');
   await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
 });
 
@@ -287,7 +411,15 @@ test('the Daily Five changes over while somebody is looking', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Open today’s five' }).last()).toBeVisible();
 });
 
+test('a day that never was says so', async ({ page }) => {
+  for (const day of ['nonsense', '2026-13-45', '2020-01-01']) {
+    await page.goto(`/daily/${day}`);
+    await expect(page.getByText('There was no Daily Five on that day.')).toBeVisible();
+  }
+});
+
 test('the Daily Five can be played once', async ({ page }) => {
+  await page.clock.install();
   await page.goto('/daily');
   await page.getByRole('button', { name: 'Open today’s five' }).last().click();
   await choose(page, ['right', 'left', 'right', 'left'], 'Fascinating');
@@ -296,6 +428,12 @@ test('the Daily Five can be played once', async ({ page }) => {
   await page.reload();
   await expect(page.getByRole('heading', { name: 'The Daily Five so far' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open today’s five' })).toHaveCount(0);
+
+  // Back at the table, that is only true until midnight.
+  await page.goto('/');
+  await expect(page.getByText('You’ve played.')).toBeVisible();
+  await page.clock.fastForward('24:00:00');
+  await expect(page.getByText('The same five for everyone.')).toBeVisible();
 });
 
 test('a report that doesn’t go through says so in front of the dialog', async ({ page }) => {
