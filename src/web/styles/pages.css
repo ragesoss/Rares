@@ -75,51 +75,9 @@
 .categories { display: flex; flex-wrap: wrap; gap: 4px 16px; font-weight: 560; }
 @media (min-width: 900px) { .card-page { grid-template-columns: 1.25fr 1fr; gap: 52px; padding: 30px 28px 70px; } .card-page-card { position: sticky; top: 24px; } }
 
-/* ── The Daily Five ────────────────────────────────────────────────────── */
-
-.daily { max-width: 1240px; }
-.daily-invite { grid-template-columns: minmax(0, 260px); justify-content: center; justify-items: center; text-align: center; gap: 24px !important; padding: 10px 0; }
-.page:has(> .daily-invite:only-child) { align-content: center; }
-.daily-invite > div { display: grid; justify-items: center; gap: 14px; width: min(88vw, 440px); }
-.results { max-width: 780px; }
-.results > header { display: grid; gap: 6px; }
-.scorecard { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 14px 18px; border-radius: 16px; background: var(--table-up); }
-.scorecard p { flex: 1 1 210px; font-weight: 600; }
-.squares { display: flex; gap: 5px; }
-.squares i { width: 26px; height: 26px; border-radius: 5px; background: var(--leaf); }
-.squares i[data-agree='no'] { background: #ff7a1f; }
-.squares i[data-agree='none'] { background: none; box-shadow: inset 0 0 0 2px var(--line); }
-.standings { display: grid; gap: 16px; }
-.standings > li { display: grid; grid-template-columns: clamp(84px, 24vw, 128px) 1fr; gap: 16px; align-items: center; }
-.standings > li > div { display: grid; gap: 4px; min-width: 0; }
-.bar { position: relative; height: 26px; margin-top: 4px; border-radius: 6px; background: var(--table-up); overflow: hidden; }
-.bar i { position: absolute; inset: 0 auto 0 0; background: var(--ink-soft); border-radius: 6px; transition: width 0.7s cubic-bezier(0.2, 0.9, 0.3, 1); }
-.bar span { position: absolute; right: 9px; top: 1px; font-weight: 720; font-variant-numeric: tabular-nums; }
-.standings li[data-mine] .bar i { background: var(--tomato); }
-.standings li[data-winner] .bar i { background: var(--sun); }
-.winner { grid-template-columns: 1fr; padding: 20px; border-radius: 20px; background: var(--table-up); }
-.winner > div { display: grid; align-content: center; gap: 6px; }
-.keepers { display: flex; flex-wrap: wrap; gap: 3px 14px; margin-top: 4px; font-weight: 600; }
-.standings li[data-mine] .mini { outline: 3px solid var(--tomato); outline-offset: 2px; }
-.keepers strong { color: inherit; }
-.winner-name { font-weight: 720; font-size: 1.15rem; line-height: 1.25; }
-@media (min-width: 720px) {
-  .daily-invite { grid-template-columns: 250px 1fr; justify-items: start; text-align: left; max-width: 800px; margin: 0 auto; gap: 48px !important; align-items: center; }
-  .daily-invite > div { justify-items: start; width: auto; }
-  .winner { grid-template-columns: 1.3fr 1fr; gap: 30px; }
-}
-@media (min-width: 1060px) {
-  /* Today on the left, yesterday beside it, the archive underneath. */
-  .daily:has(> .winner) { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); column-gap: 60px; }
-  .daily > .winner { grid-template-columns: 1fr; align-self: start; gap: 18px; }
-  .daily > .archive { grid-column: 1 / -1; }
-  .finders { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 70px; }
-}
-.away-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px; }
-.away-list p { display: grid; margin-top: 7px; line-height: 1.3; }
-
 /* ── People ────────────────────────────────────────────────────────────── */
 
+@media (min-width: 1060px) { .finders { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 70px; } }
 .finders > div { display: grid; gap: 20px; align-content: start; }
 .finders header { display: grid; gap: 8px; }
 .board { display: grid; }
@@ -143,7 +101,7 @@
 
 .about { max-width: 720px; gap: 34px; }
 .about h1 { font-size: clamp(2.2rem, 7vw, 3.9rem); }
-.lead { font-size: 1.22rem; line-height: 1.45; }
+.about .lead { font-size: 1.22rem; line-height: 1.45; }
 .about a { font-weight: 620; }
 .demo-note { padding: 14px 18px; border-radius: 12px; background: var(--table-up); }
 .tier-table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
@@ -153,12 +111,3 @@
 .downloads { display: grid; gap: 10px; }
 .downloads li { display: grid; }
 .about footer { display: grid; gap: 10px; padding-top: 22px; border-top: 2px solid var(--line); }
-
-.review form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
-.review label { display: grid; gap: 5px; font-weight: 620; }
-.review input { min-height: 44px; padding: 8px 14px; border: 2px solid var(--ink); border-radius: 10px; background: var(--table-up); }
-.review ul { display: grid; gap: 22px; }
-.review li { display: grid; gap: 14px; }
-.review li img { max-height: 320px; max-width: 100%; border-radius: 8px; }
-.review li div { display: grid; gap: 10px; align-content: start; }
-@media (min-width: 720px) { .review li { grid-template-columns: 320px 1fr; } }

@@ -61,7 +61,7 @@ export function ProfilePage({ id }: { id: string }) {
       <header className="binder-head">
         <div>
           <h1>{data.player.name}</h1>
-          <p className="fine">Digging since {dateOf(data.joined)}{data.streak > 1 && `, ${data.streak} Daily Fives in a row`}</p>
+          <p className="fine">Digging since {dateOf(data.joined)}{data.streak > 1 && `, ${data.streak} days in a row`}</p>
         </div>
         <RankMeter points={data.points} />
       </header>
@@ -85,7 +85,7 @@ export function ProfilePage({ id }: { id: string }) {
           <p className="tiers">{TIERS.toReversed().filter((tier) => data.tiers[tier.id]! > 0).map((tier) => <span key={tier.id}><TierBadge tier={tier.id} /> {data.tiers[tier.id]}</span>)}</p>
           <ul className="pockets sheet">{data.best.map((card) => <li key={card.id}><MiniCard card={card} /></li>)}</ul>
         </section>
-      ) : <p className="empty">Nothing kept yet. <Link to="/">Open a pack</Link></p>}
+      ) : <p className="empty">Nothing kept yet. <Link to="/packs">Open a pack</Link></p>}
     </main>
   );
 }

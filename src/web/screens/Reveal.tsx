@@ -110,9 +110,9 @@ export function Reveal({ finish, result, stuck, onRetry, onOpen, onClose }: {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, delay: calm || tossed ? 0 : 0.18 }}
           >
-            {result.friend && result.outcome !== 'rushed' ? <FriendHeadline result={result} friend={result.friend} /> : <Headline result={result} />}
+            <Headline result={result} />
             {!tossed && <Facts card={result.kept} />}
-            {result.share && result.table.config.shareUrl && <AskFriend pack={result.share} shareUrl={result.table.config.shareUrl} again={result.friend !== null} />}
+            {result.share && result.table.config.shareUrl && <PassOn pack={result.share} shareUrl={result.table.config.shareUrl} />}
             <Others result={result} />
           </motion.div>
         )}
@@ -175,7 +175,7 @@ function Headline({ result }: { result: Result }) {
           <p>
             {kept.finder && <><Player player={kept.finder} /> found it. </>}
             {PEOPLE[to]} now picked it out of five, none of them knowing what it was.
-            {to === TIER.legendary && ' That’s one in 625, and it’s headed for a Daily Five.'}
+            {to === TIER.legendary && ' That’s one in 625, and it’s headed for Today’s five.'}
           </p>
         </>
       )}
@@ -203,30 +203,12 @@ function Headline({ result }: { result: Result }) {
   );
 }
 
-function FriendHeadline({ result, friend }: { result: Result; friend: NonNullable<Result['friend']> }) {
-  const { kept, outcome, others } = result;
-  const theirs = others.find((card) => card.id === friend.kept);
-  return (
-    <div className="headline" role="status">
-      <TierBadge tier={result.to} big />
-      <h1>You and {friend.from.name} {theirs ? 'disagree' : 'agree'}</h1>
-      <p>
-        {theirs ? <>They kept “{theirs.name}” out of the same five.</> : 'Out of the same five pictures, you both kept this one.'}
-        {outcome === 'found' && ' Yours had been passed over, so you rescued it, and now it carries your name.'}
-        {outcome === 'spotted' && ` And ${theirs ? 'yours' : 'it'} is a Featured Picture we hid in the pack.`}
-        {outcome === 'kept' && kept.finder?.id === friend.from.id && theirs === undefined && ' You both score if it climbs.'}
-      </p>
-      {result.share && <Link to={`/pack/${result.share}`}>See who kept what</Link>}
-    </div>
-  );
-}
-
-/** Friends open the same five, blind. It's the best argument starter we have. */
-function AskFriend({ pack, shareUrl, again }: { pack: string; shareUrl: string; again: boolean }) {
+/** Any pack is a round of its own for whoever gets the link. */
+function PassOn({ pack, shareUrl }: { pack: string; shareUrl: string }) {
   return (
     <section className="ask">
-      <button type="button" className="button" onClick={() => passOn(pack, shareUrl)}><Icons.Send size={18} /> {again ? 'Ask someone else' : 'Ask a friend'}</button>
-      <p>Send them the same five pictures and see which one they keep.</p>
+      <button type="button" className="button" onClick={() => void passOn(pack, shareUrl)}><Icons.Send size={18} /> Let a friend guess</button>
+      <p>Send them these five. They keep one too, and then guess yours.</p>
     </section>
   );
 }
@@ -264,7 +246,6 @@ function Others({ result }: { result: Result }) {
               <img src={imageUrl(card, 330)} alt="" loading="lazy" />
               <span>{card.name}</span>
               {card.id === result.control?.id && <em>Featured Picture</em>}
-              {card.id === result.friend?.kept && <em>{result.friend.from.name} kept it</em>}
             </a>
           </li>
         ))}

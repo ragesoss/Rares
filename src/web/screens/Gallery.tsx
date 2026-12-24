@@ -71,7 +71,7 @@ export function Gallery() {
       {cards && cards.length === 0 && (
         <div className="empty">
           <p>{filter.gems ? 'No hidden gems like that yet. Somebody has to dig them up.' : 'Nothing like that has been found yet.'}</p>
-          <Link to="/" className="button button-big">Open a pack</Link>
+          <Link to="/packs" className="button button-big">Open a pack</Link>
         </div>
       )}
       {cards && cards.length > 0 && (

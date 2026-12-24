@@ -3,9 +3,11 @@ import { dayStart } from '../shared/rules.ts';
 export const count = (value: number): string => value.toLocaleString('en');
 export const plural = (value: number, one: string, many = `${one}s`): string => `${count(value)} ${value === 1 ? one : many}`;
 export const percent = (share: number): string => `${Math.round(share * 100)}%`;
+/** Where a link goes, the way people say it. */
+export const siteOf = (url: string): string => new URL(url).hostname.replace(/^www\./, '');
 export const an = (word: string): string => `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`;
 
-const DAY = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const LONG_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 export const shortDay = (day: string): string => DAY.format(dayStart(day));
 export const longDay = (day: string): string => LONG_DAY.format(dayStart(day));

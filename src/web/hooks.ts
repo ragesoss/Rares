@@ -1,4 +1,4 @@
-import { type DependencyList, useCallback, useEffect, useRef, useState } from 'react';
+import { type DependencyList, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from './api.ts';
 import { complain, messageOf } from './store.ts';
 
@@ -26,6 +26,24 @@ export function useLoad<T>(load: () => Promise<T>, inputs: DependencyList) {
     return () => void turn.current++;
   }, [run]);
   return { data, setData, problem, retry: run };
+}
+
+/** How much room an element has, measured before anything is drawn in it. */
+export function useSize(element: RefObject<HTMLElement | null>): { width: number; height: number } | null {
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const node = element.current;
+    if (!node) return;
+    const measure = () => setSize((before) => {
+      const { clientWidth: width, clientHeight: height } = node;
+      return before?.width === width && before.height === height ? before : { width, height };
+    });
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(node);
+    return () => watcher.disconnect();
+  }, []);
+  return size;
 }
 
 /** The time, refreshed often enough for a countdown in minutes. */

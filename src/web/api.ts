@@ -1,6 +1,7 @@
 import type { Choice, Reaction } from '../shared/rules.ts';
 import type {
-  BinderCard, CardStory, CrownedDay, DailyResult, DailyState, FeedEvent, FriendPack, GalleryPage, Leader, Me, Profile, Reveal, Stats, Table,
+  BinderCard, Booking, Card, CardStory, FeedEvent, GalleryPage, Group, GroupInvite, GroupSummary, Hello, HostDesk, Leader, Me, Numbers, PastDay, Profile,
+  Reveal, Round, Stats, Table,
 } from '../shared/types.ts';
 
 export class ApiError extends Error {
@@ -42,6 +43,9 @@ async function call<T>(method: string, path: string, body?: unknown, headers: Re
 
 const get = <T>(path: string) => call<T>('GET', path);
 const post = <T>(path: string, body: unknown = {}) => call<T>('POST', path, body);
+const put = <T>(path: string, body: unknown) => call<T>('PUT', path, body);
+/** The operator's desk opens with a token instead of a cookie. */
+const asOperator = <T>(token: string, method: string, path: string, body?: unknown) => call<T>(method, path, body, { Authorization: `Bearer ${token}` });
 
 export interface PlayBody {
   choices: Choice[];
@@ -59,35 +63,62 @@ export interface GalleryFilter {
 
 export type ReportReason = 'sensitive' | 'person' | 'scan';
 export interface ReviewItem {
-  card: CardStory['card'];
+  card: Card;
   reasons: string[];
   at: number;
 }
+interface Reported {
+  pulled: boolean;
+  /** Fresh packs, if it was in one of them. */
+  table: Table | null;
+}
+
+/** What a host's desk sends: only the numbers of the pictures, because the server knows the rest. */
+export interface DeskDraft {
+  name: string;
+  about: string;
+  hint: string;
+  url: string;
+  picks: { id: number; kind: Reaction; story: string; alt: string }[];
+  kept: number | null;
+}
 
 export const api = {
+  hello: () => get<Hello>('/api/hello'),
+
+  /** "today", a day, or the end of a link that somebody passed on. */
+  round: (id: string) => get<Round>(`/api/rounds/${encodeURIComponent(id)}`),
+  keep: (id: string, body: { card: number; ms: number; cards: number[] }) => post<Round>(`/api/rounds/${encodeURIComponent(id)}/keep`, body),
+  guess: (id: string, guesses: [about: string, card: number | null][]) => post<Round>(`/api/rounds/${encodeURIComponent(id)}/guess`, { guesses }),
+  /** We've shown them how these turned out. */
+  told: (seen: [round: string, about: string][]) => post<unknown>('/api/told', { seen }),
+  pastDays: (before?: string) => get<PastDay[]>(`/api/rounds${before ? `?before=${before}` : ''}`),
+
+  introduce: (nickname: string, colour: number) => put<Me>('/api/me/nickname', { nickname, colour }),
+  groups: () => get<GroupSummary[]>('/api/groups'),
+  group: (code: string) => get<Group | GroupInvite>(`/api/groups/${encodeURIComponent(code)}`),
+  makeGroup: (name: string) => post<Group>('/api/groups', { name }),
+  joinGroup: (code: string) => post<Group>(`/api/groups/${encodeURIComponent(code)}/join`),
+  renameGroup: (code: string, name: string) => put<Group>(`/api/groups/${encodeURIComponent(code)}`, { name }),
+  leaveGroup: (code: string, who?: string) => post<unknown>(`/api/groups/${encodeURIComponent(code)}/leave`, { who }),
+  changeLink: (code: string) => post<Group>(`/api/groups/${encodeURIComponent(code)}/link`),
+
   table: () => get<Table>('/api/table'),
   play: (pack: string, body: PlayBody) => post<Reveal>(`/api/packs/${pack}/play`, body),
   redeal: () => post<Table>('/api/table'),
-  shared: (pack: string) => get<FriendPack>(`/api/shared/${encodeURIComponent(pack)}`),
-  playShared: (pack: string, body: PlayBody) => post<Reveal>(`/api/shared/${encodeURIComponent(pack)}`, body),
-  report: (card: number, reason: ReportReason, pack?: string) => post<{ pulled: boolean; table: Table }>('/api/reports', { card, reason, pack }),
+  report: (card: number, reason: ReportReason, pack?: string) => post<Reported>('/api/reports', { card, reason, pack }),
   /** It wouldn't load here. The server finds out whether it still exists. */
-  broken: (card: number, pack?: string) => post<{ pulled: boolean; table: Table }>('/api/reports', { card, reason: 'broken', pack }),
-  daily: () => get<DailyState>('/api/daily'),
-  dailyOn: (day: string) => get<DailyResult>(`/api/daily/${day}`),
-  dailies: () => get<CrownedDay[]>('/api/dailies'),
-  playDaily: (day: string, body: PlayBody & { cards: number[] }) => post<DailyResult>(`/api/daily/${day}`, body),
-  me: () => get<Me>('/api/me'),
+  broken: (card: number, pack?: string) => post<Reported>('/api/reports', { card, reason: 'broken', pack }),
   feed: () => get<FeedEvent[]>('/api/feed'),
   readFeed: (upTo: number) => post('/api/feed', { read: upTo }),
   binder: () => get<BinderCard[]>('/api/binder'),
-  setTopFive: (cards: number[]) => call<unknown>('PUT', '/api/binder/top', { cards }),
+  setTopFive: (cards: number[]) => put<unknown>('/api/binder/top', { cards }),
   rename: () => post<Me>('/api/me/name'),
   /** Go by the name on their Wikimedia account. */
   goByOwnName: () => post<Me>('/api/me/name/wikimedia'),
   link: () => post<{ url: string; token: string }>('/api/me/link'),
   /** Refuses with "confirm" and a question if this browser has a binder of its own, until `sure`. */
-  redeem: (token: string, sure = false) => post<Table>('/api/link', { token, sure }),
+  redeem: (token: string, sure = false) => post<Hello>('/api/link', { token, sure }),
   signOut: () => post<unknown>('/api/me/signout'),
   forget: () => post<unknown>('/api/me/forget'),
   profile: (id: string) => get<Profile>(`/api/players/${encodeURIComponent(id)}`),
@@ -103,7 +134,16 @@ export const api = {
     if (filter.sort) query.set('sort', filter.sort);
     return get<GalleryPage>(`/api/gallery?${query}`);
   },
-  reviewQueue: (token: string) => call<ReviewItem[]>('GET', '/api/admin/reports', undefined, { Authorization: `Bearer ${token}` }),
-  review: (token: string, card: number, verdict: 'restore' | 'remove') =>
-    call<ReviewItem[]>('POST', `/api/admin/cards/${card}`, { verdict }, { Authorization: `Bearer ${token}` }),
+
+  hostDesk: (token: string) => get<HostDesk>(`/api/host/${encodeURIComponent(token)}`),
+  saveDesk: (token: string, draft: DeskDraft) => put<HostDesk>(`/api/host/${encodeURIComponent(token)}`, draft),
+  shelf: (token: string, kind: Reaction) => get<Card[]>(`/api/host/${encodeURIComponent(token)}/shelf/${kind}`),
+  bringIn: (token: string, file: string) => post<Card>(`/api/host/${encodeURIComponent(token)}/pictures`, { file }),
+
+  numbers: (admin: string) => asOperator<Numbers>(admin, 'GET', '/api/admin/numbers'),
+  bookings: (admin: string) => asOperator<Booking[]>(admin, 'GET', '/api/admin/hosts'),
+  book: (admin: string, day: string, name: string) => asOperator<Booking[]>(admin, 'POST', '/api/admin/hosts', { day, name }),
+  unbook: (admin: string, day: string) => asOperator<Booking[]>(admin, 'DELETE', `/api/admin/hosts/${day}`),
+  reviewQueue: (admin: string) => asOperator<ReviewItem[]>(admin, 'GET', '/api/admin/reports'),
+  review: (admin: string, card: number, verdict: 'restore' | 'remove') => asOperator<ReviewItem[]>(admin, 'POST', `/api/admin/cards/${card}`, { verdict }),
 };

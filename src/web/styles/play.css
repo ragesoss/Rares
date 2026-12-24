@@ -26,7 +26,7 @@
 .teaser .wrapper { width: 56px; rotate: -7deg; flex: none; filter: drop-shadow(0 3px 4px rgb(61 12 60 / 0.35)); }
 .teaser > span { display: grid; }
 .teaser strong { font: 400 1.3rem / 1.15 var(--display); }
-.streak { font-weight: 680; }
+.packs-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 22px; font-weight: 600; }
 
 .rank { display: grid; grid-template-columns: auto auto; justify-content: space-between; column-gap: 16px; align-items: baseline; min-width: 210px; font-size: 0.86rem; }
 .rank strong { font: 400 1.18rem / 1.2 var(--display); }

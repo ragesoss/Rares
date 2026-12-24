@@ -1,7 +1,6 @@
 import { AnimatePresence, motion, useAnimate, useReducedMotion } from 'motion/react';
 import { type CSSProperties, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type Choice, PACK_SIZE, REACTIONS, type Reaction, imageUrl } from '../../shared/rules.ts';
-import type { ThemeId } from '../../shared/themes.ts';
 import type { BlindCard, SealedPack, Table } from '../../shared/types.ts';
 import type { PlayBody } from '../api.ts';
 import { Icons, Suit } from '../art/Marks.tsx';
@@ -41,15 +40,12 @@ export interface Finish extends PlayBody {
 type Phase = 'sealed' | 'duel' | 'verdict';
 
 /** One pack, from tearing the wrapper to saying why the last card was worth keeping. */
-export function Session({ pack, cover, note, canToss, onFinish, onQuit, onBroken, onReported }: {
+export function Session({ pack, onFinish, onQuit, onBroken, onReported }: {
   pack: SealedPack;
-  cover: ThemeId | 'daily';
-  note?: string;
-  canToss: boolean;
   onFinish: (finish: Finish) => void;
   onQuit: () => void;
   onBroken: (card: BlindCard) => void;
-  onReported?: (table: Table) => void;
+  onReported: (table: Table | null) => void;
 }) {
   const [phase, setPhase] = useState<Phase>('sealed');
   const [choices, setChoices] = useState<Choice[]>([]);
@@ -106,12 +102,12 @@ export function Session({ pack, cover, note, canToss, onFinish, onQuit, onBroken
         const reaction = REACTIONS[Number(event.key) - 1];
         const center = { x: innerWidth / 2, y: innerHeight / 2 };
         if (reaction) finish(reaction.id, center);
-        else if (event.key === '0' && canToss) finish(null, center);
+        else if (event.key === '0') finish(null, center);
       }
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [phase, pick, undo, finish, zoomed, reporting, canToss, onQuit]);
+  }, [phase, pick, undo, finish, zoomed, reporting, onQuit]);
 
   return (
     <Room className="session" label="A pack of five pictures" data-phase={phase}>
@@ -122,15 +118,13 @@ export function Session({ pack, cover, note, canToss, onFinish, onQuit, onBroken
         </div>
         <div className="session-tools">
           <button type="button" className="icon-button" onClick={undo} disabled={round === 0 || phase === 'sealed'} aria-label="Undo"><Icons.Undo /></button>
-          {onReported && (
-            <button type="button" className="icon-button" onClick={() => setReporting(true)} disabled={phase === 'sealed'} aria-label="Report a picture"><Icons.Flag /></button>
-          )}
+          <button type="button" className="icon-button" onClick={() => setReporting(true)} disabled={phase === 'sealed'} aria-label="Report a picture"><Icons.Flag /></button>
         </div>
       </div>
 
       {phase === 'sealed' && (
         <Opening
-          cover={cover} note={note}
+          cover={pack.theme}
           onOpen={() => {
             setPhase('duel');
             shownAt.current = performance.now() + 250;
@@ -172,16 +166,16 @@ export function Session({ pack, cover, note, canToss, onFinish, onQuit, onBroken
       )}
 
       {phase === 'verdict' && (
-        <Verdict card={pack.cards[champion]!} canToss={canToss} onZoom={setZoomed} onChoose={finish} />
+        <Verdict card={pack.cards[champion]!} onZoom={setZoomed} onChoose={finish} />
       )}
 
       {zoomed && <Zoom card={zoomed} onClose={() => setZoomed(null)} />}
-      {reporting && onReported && (
+      {reporting && (
         <Report
           cards={phase === 'verdict' ? [pack.cards[champion]!] : slots.map((index) => pack.cards[index]!)}
           pack={pack.id}
           onClose={() => setReporting(false)}
-          onDone={onReported}
+          onDone={(_, table) => onReported(table)}
         />
       )}
     </Room>
@@ -189,7 +183,7 @@ export function Session({ pack, cover, note, canToss, onFinish, onQuit, onBroken
 }
 
 /** The wrapper shakes, tears along the crimp and drops away. */
-function Opening({ cover, note, onOpen }: { cover: ThemeId | 'daily'; note?: string; onOpen: () => void }) {
+function Opening({ cover, onOpen }: { cover: SealedPack['theme']; onOpen: () => void }) {
   const [scope, animate] = useAnimate<HTMLDivElement>();
   const calm = useReducedMotion();
   const open = useRef(onOpen);
@@ -215,8 +209,8 @@ function Opening({ cover, note, onOpen }: { cover: ThemeId | 'daily'; note?: str
   return (
     <button type="button" className="opening" onClick={() => open.current()} aria-label="Open the pack">
       <div ref={scope} className="opening-pack">
-        <Wrapper theme={cover} note={note} piece="body" className="tear-body" />
-        <Wrapper theme={cover} note={note} piece="strip" className="tear-strip" />
+        <Wrapper theme={cover} piece="body" className="tear-body" />
+        <Wrapper theme={cover} piece="strip" className="tear-strip" />
       </div>
     </button>
   );
@@ -301,9 +295,8 @@ function Zoom({ card, onClose }: { card: BlindCard; onClose: () => void }) {
   );
 }
 
-function Verdict({ card, canToss, onZoom, onChoose }: {
+function Verdict({ card, onZoom, onChoose }: {
   card: BlindCard;
-  canToss: boolean;
   onZoom: (card: BlindCard) => void;
   onChoose: (reaction: Reaction | null, from: Finish['from']) => void;
 }) {
@@ -352,11 +345,9 @@ function Verdict({ card, canToss, onZoom, onChoose }: {
             </motion.button>
           ))}
         </div>
-        {canToss && (
-          <button type="button" className="quiet" onClick={(event) => onChoose(null, middle(event))}>
-            Honestly? None of these were worth keeping
-          </button>
-        )}
+        <button type="button" className="quiet" onClick={(event) => onChoose(null, middle(event))}>
+          Honestly? None of these were worth keeping
+        </button>
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import type { DailyState, FriendPack, Reveal as Result, SealedPack } from '../shared/types.ts';
+import type { Config, Me, Reveal as Result, SealedPack } from '../shared/types.ts';
 import { ApiError, api } from './api.ts';
 import { Icons } from './art/Marks.tsx';
 import { Link, Problem, Waiting } from './components/Bits.tsx';
@@ -10,42 +10,40 @@ import { isPlaying, navigate, openPack, usePath } from './router.ts';
 import { About } from './screens/About.tsx';
 import { Binder } from './screens/Binder.tsx';
 import { CardPage } from './screens/CardPage.tsx';
-import { Daily, DailyOn } from './screens/Daily.tsx';
-import { Friend } from './screens/Friend.tsx';
+import { Days } from './screens/Days.tsx';
+import { Desk } from './screens/Desk.tsx';
+import { Friends, GroupPage } from './screens/Friends.tsx';
 import { Gallery } from './screens/Gallery.tsx';
+import { HostPage } from './screens/Host.tsx';
 import { Packs } from './screens/Packs.tsx';
 import { Finders, ProfilePage } from './screens/People.tsx';
 import { Reveal } from './screens/Reveal.tsx';
-import { Review } from './screens/Review.tsx';
+import { RoundScreen } from './screens/Round.tsx';
 import { type Finish, Session } from './screens/Session.tsx';
-import { complain, loadTable, messageOf, refreshIfOld, setMe, setTable, stillHere, toast, useStore } from './store.ts';
+import { complain, loadHello, loadTable, messageOf, refreshIfOld, setHello, setTable, stillHere, toast, useStore } from './store.ts';
 
-type Play = {
+interface Play {
   pack: SealedPack;
   finish?: Finish;
+  result?: Result;
   /** Why the picks haven't reached the server yet. They're kept, so the player can try again. */
   stuck?: string;
-} & (
-  | { kind: 'pack' | 'friend'; note?: string; result?: Result }
-  | { kind: 'daily'; day: string }
-);
+}
 
 const isOutage = (error: unknown): error is ApiError => error instanceof ApiError && (error.status === 0 || error.status >= 500);
 
 const TABS = [
-  { path: '/', name: 'Packs', Icon: Icons.Pack },
-  { path: '/daily', name: 'Daily', Icon: Icons.Five },
-  { path: '/binder', name: 'Binder', Icon: Icons.Binder },
-  { path: '/gallery', name: 'Gallery', Icon: Icons.Gallery },
-  { path: '/finders', name: 'Finders', Icon: Icons.Trophy },
-];
+  { path: '/', name: 'Today', Icon: Icons.Five, also: ['day', 'days', 'guess'] },
+  { path: '/friends', name: 'Friends', Icon: Icons.Friends, also: ['g'] },
+  { path: '/packs', name: 'Packs', Icon: Icons.Pack, also: ['finders'] },
+  { path: '/binder', name: 'Binder', Icon: Icons.Binder, also: [] },
+  { path: '/gallery', name: 'Gallery', Icon: Icons.Gallery, also: ['card', 'p'] },
+] satisfies { path: string; name: string; Icon: typeof Icons.Five; also: string[] }[];
 
 export function App({ notice }: { notice?: ReactNode }) {
-  const { table, problem } = useStore();
+  const { me, config, packs, problem } = useStore();
   const path = usePath();
   const [play, setPlay] = useState<Play | null>(null);
-  /** Bumped when a play changes what the page underneath should show. */
-  const [turn, setTurn] = useState(0);
   const [offer, setOffer] = useState<Offer | null>(null);
 
   useEffect(() => void (arrival ??= arrive()).then(setOffer), []);
@@ -53,12 +51,12 @@ export function App({ notice }: { notice?: ReactNode }) {
   /** What had the keyboard's attention before a pack took over. */
   const cameFrom = useRef<HTMLElement | null>(null);
   // The back button puts the pack down instead of leaving the site.
-  const start = (next: Play) => {
+  const start = (pack: SealedPack) => {
     if (!play) {
       cameFrom.current = document.activeElement as HTMLElement | null;
       openPack();
     }
-    setPlay(next);
+    setPlay({ pack });
   };
   const stop = useCallback(() => {
     if (isPlaying()) history.back();
@@ -97,52 +95,27 @@ export function App({ notice }: { notice?: ReactNode }) {
   const abandon = (pack: SealedPack, error: unknown) => {
     toast(messageOf(error));
     putDown(pack);
-    setTurn((count) => count + 1);
     void loadTable();
   };
 
-  const hold = (current: Play, finish: Finish, error: ApiError) => {
-    if (inHand.current !== current.pack.id) return complain(error);
-    setPlay((now) => (now?.pack.id === current.pack.id ? { ...current, finish, stuck: error.message } : now));
-  };
-
-  const finishPack = async (current: Exclude<Play, { kind: 'daily' }>, finish: Finish) => {
-    setPlay({ ...current, finish, stuck: undefined });
+  const finishPlay = async (pack: SealedPack, finish: Finish) => {
+    setPlay({ pack, finish });
     try {
       const { choices, ms, reaction } = finish;
-      const result = await (current.kind === 'friend' ? api.playShared : api.play)(current.pack.id, { choices, ms, reaction });
+      const result = await api.play(pack.id, { choices, ms, reaction });
       setTable(result.table);
-      setPlay((now) => (now?.pack.id === current.pack.id ? { ...current, finish, result, stuck: undefined } : now));
-      setTurn((count) => count + 1);
+      setPlay((now) => (now?.pack.id === pack.id ? { pack, finish, result } : now));
     } catch (error) {
-      if (isOutage(error)) hold(current, finish, error);
-      else abandon(current.pack, error);
+      if (!isOutage(error)) abandon(pack, error);
+      else if (inHand.current !== pack.id) complain(error);
+      else setPlay((now) => (now?.pack.id === pack.id ? { pack, finish, stuck: error.message } : now));
     }
   };
-
-  const finishDaily = async (current: Play & { kind: 'daily' }, finish: Finish) => {
-    setPlay({ ...current, finish, stuck: undefined });
-    try {
-      const { choices, ms, reaction } = finish;
-      const cards = current.pack.cards.map((card) => card.id);
-      const [result] = await Promise.all([api.playDaily(current.day, { choices, ms, reaction, cards }), new Promise((done) => setTimeout(done, 700))]);
-      setMe({ dailyPlayed: true, streak: result.streak });
-      setTurn((count) => count + 1);
-      putDown(current.pack);
-      void loadTable();
-    } catch (error) {
-      if (isOutage(error)) hold(current, finish, error);
-      else abandon(current.pack, error);
-    }
-  };
-
-  const finishPlay = (current: Play, finish: Finish) =>
-    void (current.kind === 'daily' ? finishDaily(current, finish) : finishPack(current, finish));
 
   const swapBroken = async (pack: SealedPack, card: { id: number }) => {
     try {
-      const { table: next } = await api.broken(card.id, pack.id);
-      setTable(next);
+      const { table } = await api.broken(card.id, pack.id);
+      if (table) setTable(table);
       toast('One of those pictures wouldn’t load, so here’s a different pack.');
       putDown(pack);
     } catch (error) {
@@ -151,40 +124,29 @@ export function App({ notice }: { notice?: ReactNode }) {
     }
   };
 
-  /** Today's five are the same for everyone, so they only change if the file is really gone. */
-  const checkDaily = async (pack: SealedPack, card: { id: number }) => {
-    const { pulled } = await api.broken(card.id).catch(() => ({ pulled: false }));
-    if (!pulled) return;
-    toast('One of those pictures no longer exists, so today’s five has changed.');
-    putDown(pack);
-    setTurn((count) => count + 1);
-  };
-
   const openFromTable = async (pack: SealedPack) => {
     const here = await stillHere(pack);
-    if (here) return start({ kind: 'pack', pack: here });
+    if (here) return start(here);
     toast('That pack lay around so long that its cards went to somebody else. Here’s a fresh one.');
     if (play) stop();
   };
-  const openDaily = (state: DailyState) => state.pack && start({ kind: 'daily', day: state.day, pack: state.pack });
-  const openFriend = (shared: FriendPack) => shared.pack && start({ kind: 'friend', pack: shared.pack, note: `From ${shared.from.name}` });
 
   return (
     <>
       <div className="site" inert={play !== null}>
         <Header path={path} />
         {notice}
-        {table?.config.demo && !notice && <p className="notice">This is a demo. The other players are simulated.</p>}
-        {problem && !table ? (
-          <main className="page"><Problem message={problem} onRetry={loadTable} /></main>
-        ) : !table ? (
+        {config?.demo && !notice && <p className="notice">A demo: everyone else here is simulated.</p>}
+        {problem && !me ? (
+          <main className="page"><Problem message={problem} onRetry={() => void loadHello()} /></main>
+        ) : !me || !config ? (
           <main className="page"><Waiting label="Dealing" /></main>
         ) : (
-          <Screen path={path} table={table} turn={turn} onOpen={(pack) => void openFromTable(pack)} onDaily={openDaily} onFriend={openFriend} />
+          <Screen path={path} me={me} config={config} packs={packs} problem={problem} onOpen={(pack) => void openFromTable(pack)} />
         )}
         <nav className="tabs" aria-label="Main">
-          {TABS.map(({ path: to, name, Icon }) => (
-            <Link key={to} to={to} aria-current={isCurrent(path, to) ? 'page' : undefined}><Icon size={24} /><span>{name}</span></Link>
+          {TABS.map(({ path: to, name, Icon, also }) => (
+            <Link key={to} to={to} aria-current={isCurrent(path, to, also) ? 'page' : undefined}><Icon size={24} /><span>{name}</span></Link>
           ))}
         </nav>
       </div>
@@ -193,22 +155,22 @@ export function App({ notice }: { notice?: ReactNode }) {
         <Session
           key={play.pack.id}
           pack={play.pack}
-          cover={play.kind === 'daily' ? 'daily' : play.pack.theme}
-          note={play.kind === 'friend' ? play.note : undefined}
-          canToss={play.kind === 'pack'}
           onQuit={stop}
-          onFinish={(finish) => finishPlay(play, finish)}
-          onBroken={(card) => void (play.kind === 'pack' ? swapBroken(play.pack, card) : play.kind === 'daily' && checkDaily(play.pack, card))}
-          onReported={play.kind === 'pack' ? (next) => { setTable(next); putDown(play.pack); } : undefined}
+          onFinish={(finish) => void finishPlay(play.pack, finish)}
+          onBroken={(card) => void swapBroken(play.pack, card)}
+          onReported={(table) => {
+            if (table) setTable(table);
+            putDown(play.pack);
+          }}
         />
       )}
       {play?.finish && (
         <Reveal
           key={`${play.pack.id}-reveal`}
           finish={play.finish}
-          result={play.kind === 'daily' ? null : (play.result ?? null)}
+          result={play.result ?? null}
           stuck={play.stuck}
-          onRetry={() => play.finish && finishPlay(play, play.finish)}
+          onRetry={() => play.finish && void finishPlay(play.pack, play.finish)}
           onOpen={(pack) => void openFromTable(pack)}
           onClose={stop}
         />
@@ -234,7 +196,7 @@ interface Offer {
 }
 
 async function open(token: string, sure = false): Promise<void> {
-  setTable(await api.redeem(token, sure));
+  setHello(await api.redeem(token, sure));
   toast('This device now shares your binder.');
 }
 
@@ -260,12 +222,12 @@ async function arrive(): Promise<Offer | null> {
       else complain(error);
     }
   }
-  await loadTable();
+  await loadHello();
   if (failed) toast('Signing in with Wikimedia didn’t work. Nothing has changed.');
   return offer;
 }
 
-const isCurrent = (path: string, to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(`${to}/`));
+const isCurrent = (path: string, to: string, also: readonly string[]) => path === to || (to !== '/' && path.startsWith(`${to}/`)) || also.includes(path.split('/')[1]!);
 
 function Header({ path }: { path: string }) {
   const { sound } = usePrefs();
@@ -273,7 +235,7 @@ function Header({ path }: { path: string }) {
     <header className="top">
       <Link to="/" className="wordmark" aria-label="Rares, home">Rares</Link>
       <nav aria-label="Main, wide">
-        {TABS.map((tab) => <Link key={tab.path} to={tab.path} aria-current={isCurrent(path, tab.path) ? 'page' : undefined}>{tab.name}</Link>)}
+        {TABS.map((tab) => <Link key={tab.path} to={tab.path} aria-current={isCurrent(path, tab.path, tab.also) ? 'page' : undefined}>{tab.name}</Link>)}
       </nav>
       <Link to="/about" aria-current={path === '/about' ? 'page' : undefined}>About</Link>
       <button type="button" className="icon-button" aria-pressed={sound} aria-label="Sound" onClick={() => setPrefs({ sound: !sound })}>
@@ -283,42 +245,51 @@ function Header({ path }: { path: string }) {
   );
 }
 
-function Screen({ path, table, turn, onOpen, onDaily, onFriend }: {
+function Screen({ path, me, config, packs, problem, onOpen }: {
   path: string;
-  table: NonNullable<ReturnType<typeof useStore>['table']>;
-  turn: number;
+  me: Me;
+  config: Config;
+  packs: SealedPack[] | null;
+  problem: string | null;
   onOpen: (pack: SealedPack) => void;
-  onDaily: (state: DailyState) => void;
-  onFriend: (shared: FriendPack) => void;
 }) {
-  const [, section, id] = path.split('/');
+  const [, section, id = ''] = path.split('/');
   switch (section) {
     case '':
-      return <Packs table={table} onOpen={onOpen} />;
-    case 'daily':
-      return id ? <DailyOn day={id} shareUrl={table.config.shareUrl} /> : <Daily key={turn} shareUrl={table.config.shareUrl} onPlay={onDaily} />;
-    case 'pack':
-      return <Friend key={turn} id={id ?? ''} me={table.me.id} shareUrl={table.config.shareUrl} onPlay={onFriend} />;
+      return <RoundScreen key="today" id="today" me={me} config={config} />;
+    case 'day':
+    case 'guess':
+      return <RoundScreen key={id} id={id} me={me} config={config} />;
+    case 'days':
+      return <Days />;
+    case 'friends':
+      return <Friends me={me} />;
+    case 'g':
+      return <GroupPage key={id} code={id} me={me} config={config} />;
+    case 'packs':
+      return <Packs me={me} packs={packs} problem={problem} onOpen={onOpen} />;
     case 'binder':
-      return <Binder table={table} />;
+      return <Binder me={me} config={config} />;
     case 'gallery':
       return <Gallery />;
     case 'finders':
-      return <Finders mine={table.me.id} />;
+      return <Finders mine={me.id} />;
     case 'p':
-      return <ProfilePage id={id ?? ''} />;
+      return <ProfilePage id={id} />;
     case 'card':
       return <CardPage id={Number(id)} />;
     case 'about':
-      return <About config={table.config} />;
-    case 'review':
-      return <Review />;
+      return <About config={config} />;
+    case 'host':
+      return <HostPage token={id} config={config} />;
+    case 'desk':
+      return <Desk config={config} />;
     default:
       return (
         <main className="page">
           <div className="empty">
-            <h1>There’s nothing in this pocket</h1>
-            <button type="button" className="button button-big" onClick={() => navigate('/')}>Back to the packs</button>
+            <h1>There’s nothing here</h1>
+            <button type="button" className="button button-big" onClick={() => navigate('/')}>Today’s five</button>
           </div>
         </main>
       );

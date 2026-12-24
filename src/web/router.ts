@@ -10,14 +10,14 @@ export const useHashes = (): void => void (mode = 'hash');
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 
-const fromHash = (hash: string) => `/${hash.replace(/^#/, '').replace('-', '/')}`;
-const toHash = (path: string) => `#${path.replace(/^\//, '').replace('/', '-') || 'packs'}`;
+/** "/day/2026-12-24" is "#day-2026-12-24" there, and the front page is "#today". */
+export const fromHash = (hash: string): string => {
+  const path = `/${hash.replace(/^#/, '').replace('-', '/')}`;
+  return path === '/today' ? '/' : path;
+};
+export const toHash = (path: string): string => `#${path.replace(/^\//, '').replace('/', '-') || 'today'}`;
 
-export function currentPath(): string {
-  if (mode === 'path') return location.pathname;
-  const path = fromHash(location.hash);
-  return path === '/packs' ? '/' : path;
-}
+export const currentPath = (): string => (mode === 'path' ? location.pathname : fromHash(location.hash));
 
 export const hrefFor = (path: string): string => (mode === 'path' ? path : toHash(path));
 
@@ -34,6 +34,7 @@ export const isPlaying = (): boolean => (history.state as { playing?: boolean } 
 export function navigate(path: string, options: { replace?: boolean } = {}): void {
   if (path === currentPath()) {
     if (isPlaying()) history.back();
+    else scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
   // Leaving from inside a pack takes over its entry, so going back lands on the page before it.

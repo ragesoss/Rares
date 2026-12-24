@@ -11,6 +11,6 @@ export default defineConfig({
   build: { outDir: '../../dist', emptyOutDir: true, target: 'es2022' },
   server: {
     port: 5173,
-    proxy: { '^/(api|auth|data)/': api, '/daily.xml': api },
+    proxy: { '^/(api|auth|data|five)/': api, '/daily.xml': api },
   },
 });

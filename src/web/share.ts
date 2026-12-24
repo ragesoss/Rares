@@ -1,22 +1,34 @@
 import { copyText } from './format.ts';
 import { toast } from './store.ts';
 
-/** The phone's own share sheet where there is one, the clipboard everywhere else. */
-export async function share(text: string, url: string | null): Promise<'shared' | 'copied' | 'no'> {
-  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+/** Phones have a sheet with everybody's chats in it. On a desk there's the clipboard. */
+const hasSheet = () => typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches;
+
+/** Closing the sheet again is an answer too. */
+const changedTheirMind = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
+
+/** Hand something to whatever the player chats with. Says what to do next when that is up to them. */
+export async function send(text: string, url: string | null, next = 'Copied. Now paste it into your chat.'): Promise<void> {
+  if (hasSheet()) {
     try {
-      await navigator.share({ text, url: url ?? undefined });
-      return 'shared';
+      return await navigator.share({ text, url: url ?? undefined });
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return 'no';
+      if (changedTheirMind(error)) return;
     }
   }
-  if (await copyText(url ? `${text}\n${url}` : text)) return 'copied';
-  toast('Your browser wouldn’t let us copy that.');
-  return 'no';
+  toast((await copyText(url ? `${text}\n${url}` : text)) ? next : 'Your browser wouldn’t let us copy that.');
 }
 
-export async function passOn(pack: string, shareUrl: string): Promise<void> {
-  const done = await share('I opened this pack of five pictures and kept one. Which would you keep?', `${shareUrl}/pack/${pack}`);
-  if (done === 'copied') toast('Link copied. Paste it to a friend.');
+export const canSendPicture = (picture: File): boolean => hasSheet() && navigator.canShare?.({ files: [picture] }) === true;
+
+export async function sendPicture(picture: File, text: string): Promise<void> {
+  try {
+    await navigator.share({ files: [picture], text });
+  } catch (error) {
+    if (!changedTheirMind(error)) toast('That didn’t work. Save the picture and post it by hand.');
+  }
 }
+
+/** The same five pictures, for anybody. */
+export const passOn = (link: string, shareUrl: string | null): Promise<void> =>
+  send('Five pictures. I kept one. Guess which.', shareUrl && `${shareUrl}/guess/${link}`);

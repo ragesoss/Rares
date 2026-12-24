@@ -9,7 +9,7 @@ import { Report } from '../components/Report.tsx';
 import { copyText, dateOf, longDay, plural } from '../format.ts';
 import { useLoad, useTitle } from '../hooks.ts';
 import { navigate } from '../router.ts';
-import { setTable, toast } from '../store.ts';
+import { toast } from '../store.ts';
 import { Facts } from './Reveal.tsx';
 
 export function CardPage({ id }: { id: number }) {
@@ -57,7 +57,7 @@ function Story({ story }: { story: CardStory }) {
                 <strong>{tierName(step.tier)}</strong>
                 <span>
                   {step.tier === TIER.mythic
-                    ? <>won the Daily Five on {longDay(step.day!)}</>
+                    ? <>was everyone’s favorite on {longDay(step.day!)}</>
                     : <>{step.by ? <Player player={step.by} /> : 'someone'} {index === 0 ? 'found it' : 'kept it too'}, {dateOf(step.at)}</>}
                 </span>
               </li>
@@ -108,7 +108,7 @@ function Story({ story }: { story: CardStory }) {
         )}
         <button type="button" className="quiet" onClick={() => setReporting(true)}>Report this picture</button>
       </div>
-      {reporting && <Report cards={[card]} onClose={() => setReporting(false)} onDone={(table) => { setTable(table); navigate('/gallery'); }} />}
+      {reporting && <Report cards={[card]} onClose={() => setReporting(false)} onDone={(pulled) => { setReporting(false); if (pulled) navigate('/gallery'); }} />}
     </main>
   );
 }

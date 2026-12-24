@@ -1,17 +1,22 @@
 import { useSyncExternalStore } from 'react';
-import type { Me, SealedPack, Table } from '../shared/types.ts';
+import type { Config, Hello, Me, SealedPack, Table } from '../shared/types.ts';
 import { ApiError, api } from './api.ts';
 import { setPrefs } from './prefs.ts';
 import { navigate } from './router.ts';
 
 export interface State {
-  table: Table | null;
+  me: Me | null;
+  config: Config | null;
+  /** The packs on the table. Null until somebody comes to look for some. */
+  packs: SealedPack[] | null;
   problem: string | null;
   /** A short message that goes away by itself. */
   toast: { id: number; text: string } | null;
 }
 
-let state: State = { table: null, problem: null, toast: null };
+let state: State = { me: null, config: null, packs: null, problem: null, toast: null };
+/** When the server put together what we have. */
+let asOf = 0;
 let dealtAt = 0;
 const listeners = new Set<() => void>();
 
@@ -29,6 +34,19 @@ export const useStore = (): State =>
     () => state,
   );
 
+/** Answers can overtake each other, and an old one would bring back what has changed since. */
+const isLate = (hello: Hello) => {
+  if (state.me?.id === hello.me.id && hello.at < asOf) return true;
+  asOf = hello.at;
+  return false;
+};
+
+export function setHello(hello: Hello): void {
+  // Somebody else's packs are no use to whoever this is now.
+  const packs = state.me && state.me.id !== hello.me.id ? null : state.packs;
+  if (!isLate(hello)) set({ me: hello.me, config: hello.config, packs, problem: null });
+}
+
 /** Keep packs where they lie: a new pack takes the place of the one that was opened. */
 function settle(before: SealedPack[], after: SealedPack[]): SealedPack[] {
   const incoming = after.filter((pack) => !before.some((other) => other.id === pack.id));
@@ -37,35 +55,32 @@ function settle(before: SealedPack[], after: SealedPack[]): SealedPack[] {
 }
 
 export function setTable(table: Table): void {
-  // Answers can overtake each other, and an old one would put packs back that have been played since.
-  if (state.table && table.at < state.table.at) return;
+  if (isLate(table)) return;
   dealtAt = Date.now();
-  set({ table: { ...table, packs: settle(state.table?.packs ?? [], table.packs) }, problem: null });
+  set({ me: table.me, config: table.config, packs: settle(state.packs ?? [], table.packs), problem: null });
 }
 
 export function setMe(patch: Partial<Me>): void {
-  if (state.table) set({ table: { ...state.table, me: { ...state.table.me, ...patch } } });
+  if (state.me) set({ me: { ...state.me, ...patch } });
 }
 
 let loading = Promise.resolve();
 /** One after another: two first visits at the same moment would be two players. */
-export function loadTable(): Promise<void> {
-  loading = loading.then(async () => {
-    try {
-      setTable(await api.table());
-    } catch (error) {
-      set({ problem: messageOf(error) });
-    }
-  });
+const inTurn = (work: () => Promise<void>): Promise<void> => {
+  loading = loading.then(work).catch((error: unknown) => set({ problem: messageOf(error) }));
   return loading;
-}
+};
+/** Who we are. The first time, that makes us somebody. */
+export const loadHello = (): Promise<void> => inTurn(async () => setHello(await api.hello()));
+/** Who we are, and three packs. */
+export const loadTable = (): Promise<void> => inTurn(async () => setTable(await api.table()));
 
 /** After somebody has erased themselves: they are new here, and so is everything they see. */
 export async function startOver(): Promise<void> {
   setPrefs({ opened: 0 });
-  set({ table: null, problem: null });
+  set({ me: null, packs: null, problem: null });
   navigate('/');
-  await loadTable();
+  await loadHello();
 }
 
 /** Packs that nobody opens lend their cards out, after five minutes at the earliest. */
@@ -73,13 +88,13 @@ const isOld = () => Date.now() - dealtAt > 4 * 60_000;
 
 /** Packs go stale and cards climb while a tab sits in the background. */
 export function refreshIfOld(): void {
-  if (state.table && isOld()) void loadTable();
+  if (state.packs && isOld()) void loadTable();
 }
 
 /** Make sure of a pack before opening it: finding out at the end that its cards have gone is no fun. */
 export async function stillHere(pack: SealedPack): Promise<SealedPack | undefined> {
   if (isOld()) await loadTable();
-  return state.table?.packs.find((other) => other.id === pack.id);
+  return state.packs?.find((other) => other.id === pack.id);
 }
 
 const asked = new Set<number>();
@@ -104,5 +119,5 @@ export const messageOf = (error: unknown): string =>
 /** Show what went wrong; if the session is gone, start again rather than fail forever. */
 export function complain(error: unknown): void {
   toast(messageOf(error));
-  if (error instanceof ApiError && error.status === 401) void loadTable();
+  if (error instanceof ApiError && error.status === 401) void loadHello();
 }

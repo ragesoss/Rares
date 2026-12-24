@@ -84,6 +84,19 @@ export const sound = {
     hiss({ at: 0.02, from: 1600, to: 500, length: 0.12, level: 0.16 });
     buzz(8);
   },
+  /** A face lands on a picture. */
+  drop() {
+    tone({ from: 420, to: 250, length: 0.08, level: 0.4, shape: 'triangle' });
+    buzz(8);
+  },
+  right() {
+    for (const [i, note] of [659.25, 987.77].entries()) tone({ at: i * 0.085, from: note, length: 0.26, level: 0.28, shape: 'triangle' });
+    buzz([10, 30, 14]);
+  },
+  wrong() {
+    tone({ from: 233, to: 196, length: 0.16, level: 0.34, shape: 'triangle' });
+    tone({ at: 0.14, from: 185, to: 147, length: 0.24, level: 0.34, shape: 'triangle' });
+  },
   undo() {
     tone({ from: 240, to: 380, length: 0.1, level: 0.3, shape: 'triangle' });
   },

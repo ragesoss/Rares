@@ -1,0 +1,73 @@
+/* ── Friends ───────────────────────────────────────────────────────────── */
+
+.friends { max-width: 860px; }
+.groups { display: grid; gap: 14px; }
+.group-card { display: grid; gap: 8px; padding: 18px 20px; border-radius: 18px; background: var(--table-up); text-decoration: none; transition: transform 0.14s; }
+.group-card:hover { transform: translateY(-3px); }
+.group-card strong { font: 400 1.6rem / 1.1 var(--display); }
+@media (min-width: 720px) { .groups { grid-template-columns: 1fr 1fr; } }
+
+.invitation { max-width: 560px; align-content: center; justify-items: start; gap: 18px; }
+.invitation h1 { font-size: clamp(2.4rem, 11vw, 4rem); }
+.lead-text { font-size: 1.15rem; }
+
+.group > header { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 20px; max-width: none; }
+.members ul { display: flex; flex-wrap: wrap; gap: 16px 18px; }
+.members li { display: grid; justify-items: center; gap: 3px; width: 78px; text-align: center; line-height: 1.2; }
+.members .disc { margin-bottom: 4px; }
+.members li strong { max-width: 100%; overflow-wrap: anywhere; }
+.members li span:last-child { font-size: 0.84rem; color: var(--ink-soft); }
+
+.readers > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.readers ol { display: grid; gap: 8px; }
+.readers li { position: relative; display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 12px; padding: 8px 16px 8px 8px; border-radius: 99px; background: var(--table-up); overflow: hidden; isolation: isolate; }
+.readers li > i { position: absolute; z-index: -1; inset: 0 auto 0 0; background: var(--table-down); border-radius: 99px; }
+.readers li > span:last-child { font: 400 1.35rem / 1 var(--display); }
+.readers small { font: 560 0.85rem / 1 var(--text); color: var(--ink-soft); }
+.findings ul { display: grid; gap: 8px; }
+.findings li { padding: 14px 18px; border-radius: 14px; background: var(--table-up); font-weight: 580; font-size: 1.06rem; line-height: 1.35; }
+
+.group-days ol { display: grid; gap: 18px; }
+.group-days ol > li { display: grid; gap: 8px; }
+.group-days a { display: inline-flex; gap: 10px; align-items: baseline; justify-self: start; font-weight: 700; }
+.group-days a span { font-weight: 480; font-size: 0.9rem; color: var(--ink-soft); }
+.group-days li ul { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+.group-days li li { position: relative; padding-bottom: 14px; }
+.group-days img { width: 100%; aspect-ratio: 1; object-fit: cover; border: 3px solid #fff; border-radius: 4px; background: #fff; }
+.group-days li li:not([data-kept]) img { opacity: 0.6; }
+.group-days .crew { position: absolute; left: 0; right: 0; bottom: 0; justify-content: center; }
+.group-days .crew .disc + .disc { margin-left: -9px; }
+.take-out { display: grid; gap: 6px; }
+.take-out li { display: flex; align-items: center; gap: 10px; }
+.take-out li > :last-child { margin-left: auto; }
+
+@media (min-width: 1000px) {
+  .group { grid-template: auto auto auto 1fr / minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 60px; }
+  .group > header, .group > .members { grid-column: 1 / -1; }
+  .group > .group-days { grid-column: 1; }
+  .group > .readers { grid-column: 2; }
+  .group > .findings { grid-column: 2; }
+  .group > .group-days { grid-row: 3 / span 2; }
+  .group > .readers { grid-row: 3; }
+  .group > .findings { grid-row: 4; }
+}
+
+/* ── Earlier days ──────────────────────────────────────────────────────── */
+
+.days { max-width: 860px; }
+.days ol { display: grid; }
+.days li + li { border-top: 1px solid var(--line); }
+.days a { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px 16px; padding: 14px 0; text-decoration: none; }
+.day-name { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; }
+.day-name strong { font: 400 1.3rem / 1.2 var(--display); }
+.day-five { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+.day-five img { width: 100%; aspect-ratio: 1; object-fit: cover; border: 3px solid #fff; border-radius: 4px; background: #fff; }
+.day-five img[data-mine] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
+.day-state { font-weight: 640; font-size: 0.92rem; }
+.days a:hover .day-name strong, .days a:hover .day-state { text-decoration: underline; text-underline-offset: 0.18em; }
+@media (min-width: 720px) {
+  .days a { grid-template-columns: 210px 1fr 110px; align-items: center; }
+  .day-name { flex-direction: column; }
+  .day-five { grid-column: auto; }
+  .day-state { justify-self: end; }
+}

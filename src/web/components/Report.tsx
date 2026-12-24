@@ -11,12 +11,13 @@ const REASONS: { id: ReportReason; label: string; more: string }[] = [
   { id: 'scan', label: 'It’s a document, not a picture', more: 'A page of text, a form, a chart' },
 ];
 
-/** Flag a picture. It leaves play at once; a person checks it later. */
+/** Flag a picture. A person checks it later. */
 export function Report({ cards, pack, onClose, onDone }: {
   cards: BlindCard[];
   pack?: string;
   onClose: () => void;
-  onDone: (table: Table) => void;
+  /** Whether it has left the game, and fresh packs if it was in one of them. */
+  onDone: (pulled: boolean, table: Table | null) => void;
 }) {
   const [chosen, setChosen] = useState<number | null>(cards.length === 1 ? cards[0]!.id : null);
   const [busy, setBusy] = useState(false);
@@ -24,9 +25,9 @@ export function Report({ cards, pack, onClose, onDone }: {
     if (chosen === null) return;
     setBusy(true);
     try {
-      const { table } = await api.report(chosen, reason, pack);
-      toast('Thanks. That picture is out of play until someone checks it.');
-      onDone(table);
+      const { pulled, table } = await api.report(chosen, reason, pack);
+      toast(pulled ? 'Thanks. That picture is out of play until someone checks it.' : 'Thanks. Someone will check it.');
+      onDone(pulled, table);
     } catch (error) {
       complain(error);
       setBusy(false);
@@ -53,7 +54,10 @@ export function Report({ cards, pack, onClose, onDone }: {
           </button>
         ))}
       </div>
-      <p className="fine">The picture leaves the game right away. It stays on Wikimedia Commons, which has its own rules.</p>
+      <p className="fine">
+        {pack ? 'The picture leaves the game right away. ' : 'It leaves the game right away, or after a few reports if somebody picked it for Today’s five. '}
+        It stays on Wikimedia Commons, which has its own rules.
+      </p>
     </Dialog>
   );
 }

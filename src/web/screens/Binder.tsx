@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { type Reaction, TIERS } from '../../shared/rules.ts';
-import type { BinderCard, Table } from '../../shared/types.ts';
+import type { BinderCard, Config, Me } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { Chips, Link, Problem, RankMeter, SuitChips, Waiting } from '../components/Bits.tsx';
 import { MiniCard } from '../components/Card.tsx';
@@ -8,13 +8,12 @@ import { CHECKLIST_SIZE, Checklist, checked } from '../components/Checklist.tsx'
 import { Dialog } from '../components/Dialog.tsx';
 import { copyText, plural } from '../format.ts';
 import { useLoad, useTitle } from '../hooks.ts';
-import { complain, loadTable, setMe, startOver, toast } from '../store.ts';
+import { complain, loadHello, setMe, startOver, toast } from '../store.ts';
 
 const SLOTS = 5;
 
-export function Binder({ table }: { table: Table }) {
+export function Binder({ me, config }: { me: Me; config: Config }) {
   useTitle('Your binder');
-  const { me } = table;
   const { data, setData, problem, retry } = useLoad(() => api.binder(), [me.id]);
   const [view, setView] = useState<'cards' | 'finds' | 'checklist'>('cards');
   const [suit, setSuit] = useState<Reaction | null>(null);
@@ -50,7 +49,7 @@ export function Binder({ table }: { table: Table }) {
       {problem ? <Problem message={problem} onRetry={retry} /> : !data ? <Waiting /> : data.length === 0 ? (
         <div className="empty">
           <p>Your binder is empty. Every picture you keep goes in here, and climbs when other people keep it too.</p>
-          <Link to="/" className="button button-big">Open a pack</Link>
+          <div className="buttons"><Link to="/" className="button button-big">Today’s five</Link><Link to="/packs" className="button">Open a pack</Link></div>
         </div>
       ) : (
         <>
@@ -102,10 +101,10 @@ export function Binder({ table }: { table: Table }) {
               )}
             </>
           )}
-          <p className="fine">{plural(data.length, 'card')} from {plural(me.packs, 'pack')}. {tierLine(data)}</p>
+          <p className="fine">{plural(data.length, 'card')}. {tierLine(data)}</p>
         </>
       )}
-      <Account table={table} />
+      <Account me={me} config={config} />
     </main>
   );
 }
@@ -118,8 +117,7 @@ function tierLine(cards: BinderCard[]): string {
     .join(', ');
 }
 
-function Account({ table }: { table: Table }) {
-  const { me, config } = table;
+function Account({ me, config }: { me: Me; config: Config }) {
   const [link, setLink] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
   const [forgetting, setForgetting] = useState(false);
@@ -139,7 +137,7 @@ function Account({ table }: { table: Table }) {
         <button type="button" className="button" onClick={act(async () => setMe(await api.rename()))}>{me.ownName ? 'Give me a made-up name' : 'Give me another name'}</button>
         {me.wikimedia && !me.ownName && <button type="button" className="button" onClick={() => setNaming(true)}>Use my Wikimedia name</button>}
         {me.wikimedia && (
-          <button type="button" className="button" onClick={act(async () => { await api.signOut(); await loadTable(); })}>Sign out</button>
+          <button type="button" className="button" onClick={act(async () => { await api.signOut(); await loadHello(); })}>Sign out</button>
         )}
         <button type="button" className="quiet" onClick={() => setForgetting(true)}>Delete everything about me</button>
       </div>
@@ -160,7 +158,7 @@ function Account({ table }: { table: Table }) {
       )}
       {forgetting && (
         <Dialog title="Delete everything about you?" onClose={() => setForgetting(false)}>
-          <p>This erases your name, your binder, your points and your sign-in. It can’t be undone.{!config.demo && ' The picks you made stay in the open data, and your name comes off every card they could be matched to.'}</p>
+          <p>This erases your names, your binder, your points, your sign-in and your place in every group. It can’t be undone.{!config.demo && ' The picks you made stay in the open data, and your name comes off every card they could be matched to.'}</p>
           <button type="button" className="button button-danger" onClick={act(async () => { await api.forget(); await startOver(); })}>Delete it all</button>
         </Dialog>
       )}
