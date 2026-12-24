@@ -158,8 +158,9 @@ export function createApp(options: AppOptions): Hono {
   app.post('/api/rounds/:id/keep', async (c) => {
     const player = await required(c);
     const { card, ms, cards } = await readObject(c);
-    if (typeof card !== 'number') throw new GameError(400, 'card', 'Say which one you keep.');
-    return c.json(keepOne(ctx, player, c.req.param('id'), { card, ms: readTime(ms), cards: Array.isArray(cards) ? cards : undefined }));
+    const isFive = (value: unknown): value is number[] => Array.isArray(value) && value.length <= PACK_SIZE && value.every((id) => typeof id === 'number');
+    if (typeof card !== 'number' || !(cards === undefined || isFive(cards))) throw new GameError(400, 'card', 'Say which one you keep.');
+    return c.json(keepOne(ctx, player, c.req.param('id'), { card, ms: readTime(ms), cards }));
   });
   app.post('/api/rounds/:id/guess', async (c) => {
     const player = await required(c);
@@ -257,8 +258,11 @@ export function createApp(options: AppOptions): Hono {
     if (typeof card !== 'number' || (reason !== 'broken' && !REPORT_REASONS.includes(reason as ReportReason))) {
       throw new GameError(400, 'report', 'Say which card and why.');
     }
-    if (!allow(`reports:${address(c)}`, 100, 3_600_000)) throw new GameError(429, 'reports', 'That’s a lot of reports from one place. Try again in an hour.');
-    const result = reason === 'broken' ? await reportBroken(player, card) : report(ctx, player, card, reason as ReportReason);
+    const from = address(c);
+    if (!allow(`reports:${from}`, 100, 3_600_000)) throw new GameError(429, 'reports', 'That’s a lot of reports from one place. Try again in an hour.');
+    // Three browsers on one desk are no more than one person, as far as anybody can tell.
+    const counts = reason === 'broken' || from === 'unknown' || allow(`report:${from}:${card}`, 1, 86_400_000);
+    const result = reason === 'broken' ? await reportBroken(player, card) : report(ctx, player, card, reason as ReportReason, counts);
     if (typeof pack !== 'string') return c.json({ ...result, table: null });
     swapPack(ctx, player, pack);
     return c.json({ ...result, table: table(c, player) });
@@ -383,7 +387,11 @@ export function createApp(options: AppOptions): Hono {
     if (!allow(`host:${address(c)}`, 120, 60_000)) throw new GameError(429, 'slow', 'Slow down a little. It’s all being saved.');
     await next();
   });
-  app.get('/api/host/:token', (c) => c.json(hostDesk(ctx, c.req.param('token'))));
+  app.get('/api/host/:token', (c) => {
+    // On the morning of their day, a host may well be the first to look.
+    rollOver(ctx);
+    return c.json(hostDesk(ctx, c.req.param('token')));
+  });
   app.put('/api/host/:token', async (c) => c.json(saveDesk(ctx, c.req.param('token'), await readObject(c))));
   app.get('/api/host/:token/shelf/:kind', (c) => {
     const kind = c.req.param('kind');

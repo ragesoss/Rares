@@ -70,7 +70,7 @@ describe('a day over HTTP', () => {
   });
 
   it.each([
-    ['keep', { card: 'x' }], ['keep', { card: 999 }], ['guess', { guesses: 'host' }], ['guess', { guesses: [['host']] }], ['guess', { guesses: [['host', 'x']] }],
+    ['keep', { card: 'x' }], ['keep', { card: 999 }], ['keep', { card: 101, cards: [[101], 102, 103, 104, 105] }], ['keep', { card: 101, cards: 'all' }], ['guess', { guesses: 'host' }], ['guess', { guesses: [['host']] }], ['guess', { guesses: [['host', 'x']] }],
   ])('refuses nonsense: %s %j', async (step, body) => {
     const visitor = browser(start());
     await visitor.request('/api/hello');
@@ -166,6 +166,16 @@ describe('hosting over HTTP', () => {
     expect(await browser(app).json('/api/admin/numbers', { headers })).toMatchObject({ groups: { list: [] } });
     expect(await browser(app).json<Booking[]>(`/api/admin/hosts/${day}`, { method: 'DELETE', headers })).toMatchObject([{ guest: null }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}]);
     expect((await host.request(`/api/host/${token}`)).status).toBe(404);
+  });
+
+  it('knows that the day has begun, even when the host is the first to look', async () => {
+    const app = start({ adminToken: 'right' });
+    const { token } = await book(app);
+    const picks = ['beautiful', 'strange', 'funny', 'moving', 'fascinating'].map((kind, index) => ({ id: index + 1, kind }));
+    const host = browser(app);
+    await host.request(`/api/host/${token}`, { method: 'PUT', body: { name: 'Robin', picks, kept: 3 } });
+    world.advance(DAY);
+    expect(await host.json(`/api/host/${token}`)).toMatchObject({ state: 'today', result: { plays: 0 } });
   });
 
   it('looks pictures up on Commons, whatever was copied', async () => {
@@ -332,6 +342,7 @@ describe('the gallery', () => {
     expect(await ids('gems=1')).toEqual([6, 5, 4, 3]);
     expect(await ids('suit=beautiful')).toEqual([]);
     expect(await ids('tier=3')).toEqual([]);
+    for (const offset of ['6', '1e308', '-1e308', 'x']) expect((await ids(`offset=${offset}`)).length, offset).toBe(offset.startsWith('-') || offset === 'x' ? 6 : 0);
   });
 });
 
@@ -409,6 +420,14 @@ describe('open data', () => {
     // Whatever single people kept isn't in there, and neither is what they guessed.
     expect((await download('duels')).rows).toEqual([]);
     expect((await download('reactions')).rows).toEqual([]);
+  });
+  it('doesn’t have what anybody kept from a day’s five back when that was played like a pack', async () => {
+    playFor(world, await join(world), [1, 2, 3, 4, 5], 3);
+    for (const table of ['packs', 'duels']) world.db.run(`UPDATE ${table} SET day = '2026-06-01'`);
+    playFor(world, await join(world), [6, 7, 8, 9, 10], 6);
+    endDay();
+    expect((await download('duels')).rows.map((row) => row.slice(1, 5).join())).toEqual(['1,1,M6,M7', '1,2,M6,M8', '1,3,M6,M9', '1,4,M6,M10']);
+    expect((await download('reactions')).rows.map((row) => row[1])).toEqual(['M6']);
   });
   it('has every duel, and no trace of who chose', async () => {
     const player = await join(world);
@@ -495,6 +514,28 @@ describe('open data', () => {
     expect(rows.map((row) => row[0])).toEqual(['M1', 'M2', 'M4', 'M9001']);
     expect(rows.at(-1)).toMatchObject({ 2: 'Common', 5: '0', 6: '1', 7: 'featured' });
     expect((await start().request('https://rares.test/data/secrets.csv')).status).toBe(404);
+  });
+});
+
+describe('reporting one of the five', () => {
+  it('takes people in three places, not one person with three browsers', async () => {
+    world = createWorld();
+    loadHouse(world, [houseDay(1), houseDay(2)]);
+    const app = start({ clientAddress: (c) => c.req.header('x-from') });
+    const complain = async (card: number, from: string) => {
+      const [visitor, headers] = [browser(app), { 'x-from': from }];
+      const { me } = await visitor.json<Hello>('/api/hello', { headers });
+      const { pulled } = await visitor.json<{ pulled: boolean }>('/api/reports', { body: { card, reason: 'sensitive' }, headers });
+      // Whoever it was won't be shown it again, whether it counts or not.
+      expect(world.db.get('SELECT 1 FROM seen WHERE player_id = ? AND card_id = ?', me.id, card)).toBeDefined();
+      return pulled;
+    };
+    // Today's pick, and the one for tomorrow.
+    for (const card of [102, 202]) {
+      const pulled: boolean[] = [];
+      for (const from of ['192.0.2.1', '192.0.2.1', '192.0.2.1', '192.0.2.1', '192.0.2.2', '192.0.2.2', '192.0.2.3']) pulled.push(await complain(card, from));
+      expect(pulled).toEqual([false, false, false, false, false, false, true]);
+    }
   });
 });
 

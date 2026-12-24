@@ -39,8 +39,8 @@ export function gallery(ctx: Context, query: GalleryQuery): GalleryPage {
   }
   const filter = `WHERE ${where.join(' AND ')}`;
   const order = query.sort === 'new' ? 'c.tier_at DESC, c.id' : 'c.tier DESC, c.tier_at DESC, c.id';
-  const offset = Math.max(0, Math.trunc(query.offset ?? 0));
   const { total } = ctx.db.get<{ total: number }>(`SELECT COUNT(*) AS total FROM cards c ${filter}`, ...params)!;
+  const offset = Math.min(total, Math.max(0, Math.trunc(query.offset ?? 0)));
   const rows = ctx.db.all<CardWithFinder>(
     `SELECT ${CARD_COLUMNS} FROM ${CARD_FROM} ${filter} ORDER BY ${order} LIMIT ${PAGE} OFFSET ?`, ...params, offset,
   );
@@ -138,7 +138,8 @@ function reportsNeeded(ctx: Context, card: CardRow): number {
   return card.cleared || card.launch !== 0 ? 3 : 1;
 }
 
-export function report(ctx: Context, player: PlayerRow, cardId: number, reason: ReportReason): { pulled: boolean } {
+/** Whoever reports a card won't be dealt it again. One that is only heard has no say in what everybody else gets to see. */
+export function report(ctx: Context, player: PlayerRow, cardId: number, reason: ReportReason, counts = true): { pulled: boolean } {
   const { db } = ctx;
   const card = loadCards(ctx, [cardId])[0];
   if (!card) throw new GameError(404, 'card', 'There is no card here.');
@@ -146,10 +147,11 @@ export function report(ctx: Context, player: PlayerRow, cardId: number, reason: 
     'SELECT COUNT(*) AS recent FROM reports WHERE player_id = ? AND at > ?', player.id, ctx.now() - 86_400_000,
   )!;
   if (recent >= DAILY_REPORT_LIMIT) throw new GameError(429, 'reports', 'That is a lot of reports for one day. Thank you — a reviewer will catch up.');
+  db.run('INSERT OR IGNORE INTO seen (player_id, card_id) VALUES (?, ?)', player.id, cardId);
+  if (!counts) return { pulled: card.state === 'pulled' };
   db.run(
     'INSERT OR IGNORE INTO reports (card_id, player_id, reason, at) VALUES (?, ?, ?, ?)', cardId, player.id, reason, ctx.now(),
   );
-  db.run('INSERT OR IGNORE INTO seen (player_id, card_id) VALUES (?, ?)', player.id, cardId);
   const { open } = db.get<{ open: number }>('SELECT COUNT(*) AS open FROM reports WHERE card_id = ? AND resolved = 0', cardId)!;
   if (open < reportsNeeded(ctx, card) || card.state === 'pulled') return { pulled: card.state === 'pulled' };
   pull(ctx, cardId);
@@ -225,17 +227,18 @@ const dayAt = (number: number) => dayStart(new Date(number * DAY).toISOString().
 /**
  * Every pack played before today, a day at a time and shuffled within the day, because their ids are
  * random. Card pages say who kept a card and when, so packs in the order they were played would lead
- * from each of those to the ones its player opened just before and after.
+ * from each of those to the ones its player opened just before and after. What people kept from the
+ * day's five isn't among them: of that there are only totals.
  */
 function* finishedPacks(ctx: Context): Generator<{ day: string; packs: FinishedPack[] }, void> {
-  const first = ctx.db.get<{ day: number | null }>(`SELECT MIN(${DAY_NUMBER}) AS day FROM packs`)!.day;
+  const first = ctx.db.get<{ day: number | null }>(`SELECT MIN(${DAY_NUMBER}) AS day FROM packs WHERE day IS NULL`)!.day;
   if (first === null) return;
   const today = dayStart(dayOf(ctx.now()));
   for (let day = first; dayAt(day) < today; day++) {
     for (let after = ''; ; ) {
       const packs = ctx.db.all<FinishedPack>(
         `SELECT id, kept_id, reaction, counted FROM packs
-         WHERE ${DAY_NUMBER} = ? AND id > ? AND player_id NOT IN (SELECT id FROM players WHERE simulated = 1) ORDER BY id LIMIT 500`, day, after,
+         WHERE day IS NULL AND ${DAY_NUMBER} = ? AND id > ? AND player_id NOT IN (SELECT id FROM players WHERE simulated = 1) ORDER BY id LIMIT 500`, day, after,
       );
       if (packs.length === 0) break;
       after = packs.at(-1)!.id;
