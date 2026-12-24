@@ -15,7 +15,7 @@ import { friendPack, playFriendPack } from './friends.ts';
 import { dealTable, playPack, redeal, swapPack } from './packs.ts';
 import { dailyFeed, metaFor, renderShell } from './pages.ts';
 import {
-  adoptWikimedia, authenticate, binder, createLink, feed, forget, goByOwnName, leaders, me, profile, redeemLink, register, rename, setTopFive, signOut,
+  adoptWikimedia, authenticate, binder, createLink, feed, forget, goByOwnName, leaders, me, profile, readFeed, redeemLink, register, rename, setTopFive, signOut,
 } from './players.ts';
 
 /** Where a browser keeps its session. Cookies on the web; the in-browser preview supplies its own. */
@@ -201,6 +201,13 @@ export function createApp(options: AppOptions): Hono {
 
   app.get('/api/me', async (c) => c.json(me(ctx, (await required(c)).id)));
   app.get('/api/feed', async (c) => c.json(feed(ctx, await required(c))));
+  app.post('/api/feed', async (c) => {
+    const player = await required(c);
+    const { read } = await readObject(c);
+    if (typeof read !== 'number' || !Number.isInteger(read)) throw new GameError(400, 'feed', 'Read up to where?');
+    readFeed(ctx, player, read);
+    return c.json({ ok: true });
+  });
   app.get('/api/binder', async (c) => c.json(binder(ctx, (await required(c)).id)));
   app.put('/api/binder/top', async (c) => {
     const player = await required(c);

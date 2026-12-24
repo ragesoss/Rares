@@ -61,10 +61,15 @@ async function openServer() {
     sessions: { read: () => token, write: (_, next) => (token = next), clear: () => (token = undefined) },
   });
   let saving: ReturnType<typeof setTimeout> | undefined;
+  let savedAt = saved?.at ?? 0;
   const save = () => {
     clearTimeout(saving);
-    saving = setTimeout(() => void remember({ token, at: Date.now(), file: db.save() }), 400);
+    saving = setTimeout(() => void remember({ token, at: (savedAt = Date.now()), file: db.save() }), 400);
   };
+  // Every tab has a world of its own, so pick up what another one has saved since, or this one would write over it.
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && ((await recall())?.at ?? 0) > savedAt) location.reload();
+  });
   // The others keep playing while somebody is looking.
   setInterval(() => document.visibilityState === 'visible' && passTime(ctx, crowd, 1), 20_000);
   return {

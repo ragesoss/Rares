@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Icons } from '../art/Marks.tsx';
+import { Toast } from './Toast.tsx';
 
-/** A native dialog: focus, Escape and the backdrop come for free. */
+/** A native dialog: focus, Escape and the backdrop come for free. It hangs off the body, so an open pack's colors don't rub off on it. */
 export function Dialog({ title, onClose, children, wide = false }: {
   title: string;
   onClose: () => void;
@@ -12,7 +14,7 @@ export function Dialog({ title, onClose, children, wide = false }: {
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
-  return (
+  return createPortal(
     <dialog
       ref={dialog}
       className={wide ? 'dialog dialog-wide' : 'dialog'}
@@ -29,6 +31,8 @@ export function Dialog({ title, onClose, children, wide = false }: {
         </header>
         {children}
       </div>
-    </dialog>
+      <Toast />
+    </dialog>,
+    document.body,
   );
 }

@@ -27,7 +27,8 @@ export function Gallery() {
     try {
       const page = await api.gallery(filter, offset);
       if (mine !== turn.current) return;
-      setCards((before) => (offset === 0 ? page.cards : [...(before ?? []), ...page.cards]));
+      // Cards climb while somebody scrolls, which pushes the ones on screen into the next page.
+      setCards((before) => (offset === 0 || !before ? page.cards : [...before, ...page.cards.filter(({ id }) => !before.some((card) => card.id === id))]));
       setTotal(page.total);
       setNext(page.next);
     } catch (error) {

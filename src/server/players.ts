@@ -72,7 +72,8 @@ export function me(ctx: Context, id: string): Me {
   const player = playerById(ctx, id)!;
   const { kept } = ctx.db.get<{ kept: number }>('SELECT COUNT(*) AS kept FROM keeps WHERE player_id = ?', id)!;
   const { unseen, friends } = ctx.db.get<{ unseen: number; friends: number }>(
-    `SELECT COUNT(*) AS unseen, COUNT(CASE WHEN kind = 'friend' THEN 1 END) AS friends FROM events WHERE player_id = ? AND seen = 0`, id,
+    `SELECT COUNT(*) AS unseen, COUNT(CASE WHEN e.kind = 'friend' THEN 1 END) AS friends
+     FROM events e JOIN cards c ON c.id = e.card_id WHERE e.player_id = ? AND e.seen = 0 AND c.state != 'pulled'`, id,
   )!;
   return {
     id: player.id,
@@ -108,27 +109,25 @@ export function goByOwnName(ctx: Context, player: PlayerRow): string {
   return name;
 }
 
-/** What happened to this player's cards since they last looked. Reading it marks it read. */
+/** What happened to this player's cards since they last looked. */
 export function feed(ctx: Context, player: PlayerRow): FeedEvent[] {
-  return transaction(ctx.db, () => {
-    const events = ctx.db.all<{
-      id: number; kind: FeedEvent['kind']; card_id: number; tier: number; points: number; at: number;
-      by_id: string | null; by_name: string | null; pack_id: string | null;
-    }>(
-      `SELECT e.*, p.name AS by_name FROM events e LEFT JOIN players p ON p.id = e.by_id
-       WHERE e.player_id = ? AND e.seen = 0 ORDER BY e.tier DESC, e.id DESC LIMIT 30`, player.id,
-    );
-    ctx.db.run('UPDATE events SET seen = 1 WHERE player_id = ? AND seen = 0', player.id);
-    const cards = new Map(
-      loadCards(ctx, events.map((event) => event.card_id)).filter((row) => row.state !== 'pulled').map((row) => [row.id, toCard(ctx, row)]),
-    );
-    return events.flatMap((event) => {
-      const card = cards.get(event.card_id);
-      if (!card) return [];
-      const by = event.by_id && event.by_name ? { id: event.by_id, name: event.by_name } : null;
-      return [{ id: event.id, kind: event.kind, card, tier: event.tier, points: event.points, at: event.at, by, pack: event.pack_id }];
-    });
+  const events = ctx.db.all<{
+    id: number; kind: FeedEvent['kind']; card_id: number; tier: number; points: number; at: number;
+    by_id: string | null; by_name: string | null; pack_id: string | null;
+  }>(
+    `SELECT e.*, p.name AS by_name FROM events e JOIN cards c ON c.id = e.card_id LEFT JOIN players p ON p.id = e.by_id
+     WHERE e.player_id = ? AND e.seen = 0 AND c.state != 'pulled' ORDER BY e.tier DESC, e.id DESC LIMIT 30`, player.id,
+  );
+  const cards = new Map(loadCards(ctx, events.map((event) => event.card_id)).map((row) => [row.id, toCard(ctx, row)]));
+  return events.map((event) => {
+    const by = event.by_id && event.by_name ? { id: event.by_id, name: event.by_name } : null;
+    return { id: event.id, kind: event.kind, card: cards.get(event.card_id)!, tier: event.tier, points: event.points, at: event.at, by, pack: event.pack_id };
   });
+}
+
+/** They have looked, up to and including this event. Until then it stays news, even if they followed a link halfway through. */
+export function readFeed(ctx: Context, player: PlayerRow, upTo: number): void {
+  ctx.db.run('UPDATE events SET seen = 1 WHERE player_id = ? AND seen = 0 AND id <= ?', player.id, upTo);
 }
 
 type KeptRow = CardWithFinder & { reaction: string | null; kept_at: number; slot: number | null };

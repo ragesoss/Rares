@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { KEPT, choose, expect, openPack, picture, standIn, test } from './play.ts';
 
 test('a new player opens a pack, keeps a card and finds it in the binder', async ({ page }) => {
@@ -103,6 +104,119 @@ test('a lost connection doesn’t lose the picks', async ({ page }) => {
   await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
 });
 
+test('an answer that comes in late leaves the next pack alone', async ({ page }) => {
+  let answer = () => {};
+  const waiting = new Promise<void>((done) => (answer = done));
+  await page.route('**/api/packs/*/play', async (route) => {
+    await waiting;
+    await route.fulfill({ status: 409, json: { error: 'judged', message: 'You’ve already seen those.' } });
+  });
+  await openPack(page);
+  await choose(page, ['left', 'left', 'left', 'left'], 'Strange');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Open the .+ pack$/ }).nth(1).click();
+  await expect(page.getByRole('heading', { name: 'Which one do you keep?' })).toBeVisible();
+  answer();
+  await expect(page.getByText('You’ve already seen those.')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('heading', { name: 'Which one do you keep?' })).toBeVisible();
+});
+
+test('a double tap on the last pick doesn’t say why it was worth keeping', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openPack(page);
+  for (const round of [1, 2, 3, 4]) {
+    await expect(page.getByRole('img', { name: `Choice ${round} of 4` })).toBeVisible();
+    await page.waitForTimeout(500);
+    if (round < 4) await picture(page, 'left').click();
+  }
+  // What would a second tap hit, as soon as there is something to hit? Only the page itself can look that quickly.
+  const hit = await picture(page, 'left').evaluate(async (last: HTMLButtonElement) => {
+    last.click();
+    const suit = () => document.querySelector('.suits button');
+    while (!suit()) await new Promise(requestAnimationFrame);
+    const box = suit()!.getBoundingClientRect();
+    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button')?.dataset.suit ?? 'nothing';
+  });
+  expect(hit).toBe('nothing');
+  await page.getByRole('button', { name: 'Moving', exact: true }).click();
+  await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+});
+
+test('holding a key down picks once', async ({ page }) => {
+  await openPack(page);
+  await expect(page.getByRole('img', { name: 'Choice 1 of 4' })).toBeVisible();
+  await page.waitForTimeout(600);
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.down('ArrowRight');
+    await page.waitForTimeout(150);
+  }
+  await expect(page.getByRole('img', { name: 'Choice 2 of 4' })).toBeVisible();
+});
+
+test('closing the larger view does nothing else', async ({ page, hasTouch }) => {
+  await openPack(page);
+  const closer = page.getByRole('button', { name: 'Close the larger view' });
+  const tapOn = async (print: Locator) => {
+    const { x, y, width, height } = (await print.boundingBox())!;
+    if (hasTouch) await page.touchscreen.tap(x + width / 2, y + height / 2);
+    else await page.mouse.click(x + width / 2, y + height / 2);
+  };
+  for (const round of [1, 2, 3, 4]) {
+    await expect(page.getByRole('img', { name: `Choice ${round} of 4` })).toBeVisible();
+    await page.waitForTimeout(600);
+    // Without a mouse, you hold the picture down instead.
+    if (round === 1 && !hasTouch) {
+      await page.getByRole('button', { name: 'Look closer at picture 1' }).click();
+      await expect(closer).toBeVisible();
+      await page.keyboard.press('ArrowRight');
+      await tapOn(picture(page, 'left'));
+      await expect(closer).toBeHidden();
+      await page.waitForTimeout(400);
+      await expect(page.getByRole('img', { name: 'Choice 1 of 4' })).toBeVisible();
+    }
+    await picture(page, 'left').click();
+  }
+  const kept = page.getByRole('button', { name: 'Look closer', exact: true });
+  await kept.click();
+  await expect(closer).toBeVisible();
+  await tapOn(kept);
+  await expect(closer).toBeHidden();
+  await page.waitForTimeout(400);
+  await expect(closer).toBeHidden();
+  await expect(page.getByRole('heading', { name: /You kept this one/ })).toBeVisible();
+});
+
+test('news waits until it has been closed', async ({ page }) => {
+  await openPack(page);
+  await choose(page, ['left', 'left', 'left', 'left'], 'Funny');
+  await expect(page.getByRole('heading', { name: KEPT })).toBeVisible();
+  const [{ card }] = await (await page.request.get('/api/binder')).json();
+  let read = 0;
+  await page.route('**/api/feed', async (route) => {
+    if (route.request().method() === 'POST') {
+      read = route.request().postDataJSON().read;
+      return route.fulfill({ json: { ok: true } });
+    }
+    await route.fulfill({ json: [7, 9].map((id) => ({ id, kind: 'climb', card, tier: 2, points: 4, at: Date.now(), by: null, pack: null })) });
+  });
+  await page.route('**/api/table', async (route) => {
+    const table = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...table, me: { ...table.me, unseen: read ? 0 : 2 } } });
+  });
+  await page.goto('/');
+  const news = page.getByRole('button', { name: '2 cards climbed while you were away' });
+  await news.click();
+  await page.getByRole('dialog').getByRole('link').first().click();
+  await expect(page.getByRole('heading', { name: card.name })).toBeVisible();
+  await page.goBack();
+
+  await news.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(news).toBeHidden();
+  expect(read).toBe(9);
+});
+
 test('a picture that won’t load gets the pack swapped', async ({ page }) => {
   let missing = '';
   await page.route(/https:\/\/(thumb|upload)\.wikimedia\.org\//, (route) => {
@@ -147,6 +261,16 @@ test('friends open the same pack and compare', async ({ page, browser }) => {
   await expect(page.getByText('opened by 2 people')).toBeVisible();
 });
 
+test('the Daily Five changes over while somebody is looking', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/daily');
+  await expect(page.getByRole('button', { name: 'Open today’s five' }).last()).toBeVisible();
+  const asked = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/daily');
+  await page.clock.fastForward('24:00:00');
+  await asked;
+  await expect(page.getByRole('button', { name: 'Open today’s five' }).last()).toBeVisible();
+});
+
 test('the Daily Five can be played once', async ({ page }) => {
   await page.goto('/daily');
   await page.getByRole('button', { name: 'Open today’s five' }).last().click();
@@ -156,6 +280,17 @@ test('the Daily Five can be played once', async ({ page }) => {
   await page.reload();
   await expect(page.getByRole('heading', { name: 'The Daily Five so far' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open today’s five' })).toHaveCount(0);
+});
+
+test('a report that doesn’t go through says so in front of the dialog', async ({ page }) => {
+  await openPack(page);
+  await expect(page.getByRole('img', { name: 'Choice 1 of 4' })).toBeVisible();
+  await page.getByRole('button', { name: 'Report a picture' }).click();
+  const dialog = page.getByRole('dialog', { name: 'What’s wrong?' });
+  await dialog.getByRole('radio', { name: 'Picture 1' }).check({ force: true });
+  await page.route('**/api/reports', (route) => route.abort());
+  await dialog.getByRole('button', { name: /upsetting/ }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Can’t reach Rares. Check your connection and try again.');
 });
 
 test('a reported picture goes away and the player gets another pack', async ({ page, request }) => {

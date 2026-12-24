@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CrownedDay, DailyResult, DailyState } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { Wrapper } from '../art/Wrapper.tsx';
@@ -13,6 +13,13 @@ export function Daily({ shareUrl, onPlay }: { shareUrl: string | null; onPlay: (
   const { data, problem, retry } = useLoad(() => api.daily(), []);
   const past = useLoad(() => api.dailies(), []);
   const now = useNow();
+  // The day can end while somebody is looking. Clocks differ a little, so keep asking until the server agrees.
+  const over = data !== null && now >= data.closesAt;
+  useEffect(() => {
+    if (!over) return;
+    retry();
+    past.retry();
+  }, [over, now]);
   if (problem) return <main className="page"><Problem message={problem} onRetry={retry} /></main>;
   if (!data) return <main className="page"><Waiting /></main>;
   const left = countdown(data.closesAt - now);

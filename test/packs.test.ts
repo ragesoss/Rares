@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { dealTable, playPack, redeal } from '../src/server/packs.ts';
-import { feed, forget, me, tidy } from '../src/server/players.ts';
+import { feed, forget, me, readFeed, tidy } from '../src/server/players.ts';
 import { pull, report, resolveReport } from '../src/server/gallery.ts';
 import { TABLE_SIZE } from '../src/shared/rules.ts';
 import { type World, card, choicesFor, createWorld, dealExactly, join, makeCard, playFor, reload, stockWorld } from './helpers.ts';
@@ -221,11 +221,24 @@ describe('climbing', () => {
     expect(points).toEqual([1 + 124, 1 + 120, 1 + 100, 1]);
   });
 
-  it('tells them about it once', async () => {
+  it('tells them about it until they have read it', async () => {
     const [finder] = await climbTo(3);
     expect(me(world, finder!.id).unseen).toBe(2);
     const events = feed(world, finder!);
     expect(events.map((event) => [event.kind, event.tier, event.points])).toEqual([['climb', 3, 20], ['climb', 2, 4]]);
+    expect(feed(world, finder!)).toEqual(events);
+
+    readFeed(world, finder!, events[1]!.id);
+    expect(feed(world, finder!)).toEqual([events[0]]);
+    readFeed(world, finder!, events[0]!.id);
+    expect(feed(world, finder!)).toEqual([]);
+    expect(me(world, finder!.id).unseen).toBe(0);
+  });
+
+  it('leaves out news of a card that has been taken out of play', async () => {
+    const [finder] = await climbTo(3);
+    world.db.run(`UPDATE cards SET state = 'pulled' WHERE id = 1`);
+    expect(me(world, finder!.id).unseen).toBe(0);
     expect(feed(world, finder!)).toEqual([]);
   });
 

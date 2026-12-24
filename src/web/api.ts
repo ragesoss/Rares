@@ -75,6 +75,7 @@ export const api = {
   playDaily: (day: string, body: PlayBody & { cards: number[] }) => post<DailyResult>(`/api/daily/${day}`, body),
   me: () => get<Me>('/api/me'),
   feed: () => get<FeedEvent[]>('/api/feed'),
+  readFeed: (upTo: number) => post('/api/feed', { read: upTo }),
   binder: () => get<BinderCard[]>('/api/binder'),
   setTopFive: (cards: number[]) => call<unknown>('PUT', '/api/binder/top', { cards }),
   rename: () => post<Me>('/api/me/name'),

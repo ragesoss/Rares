@@ -104,6 +104,13 @@ function Away({ unseen, friends }: { unseen: number; friends: number }) {
       setOpen(false);
     }
   };
+  // Following a link out of here doesn't count as having seen the rest.
+  const close = () => {
+    setOpen(false);
+    if (!events?.length) return;
+    void api.readFeed(Math.max(...events.map((event) => event.id))).catch(() => {});
+    setMe({ unseen: 0, friends: 0 });
+  };
   return (
     <>
       <button type="button" className="button away" onClick={look}>
@@ -112,7 +119,7 @@ function Away({ unseen, friends }: { unseen: number; friends: number }) {
           : friends === unseen ? `${plural(friends, 'friend')} opened your pack` : `${count(unseen)} things happened while you were away`}
       </button>
       {open && (
-        <Dialog title="While you were away" onClose={() => { setOpen(false); setMe({ unseen: 0, friends: 0 }); }} wide>
+        <Dialog title="While you were away" onClose={close} wide>
           {!events ? <Waiting /> : (
             <ul className="away-list">
               {events.map((event) => (

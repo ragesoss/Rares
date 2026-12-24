@@ -93,8 +93,9 @@ export function Session({ pack, cover, note, canToss, onFinish, onQuit, onBroken
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (reporting || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (reporting || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'Escape') return zoomed ? setZoomed(null) : onQuit();
+      if (zoomed) return;
       if (event.key === 'u' || event.key === 'Backspace') return undo();
       if (phase === 'duel') {
         if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') pick(0);
@@ -282,9 +283,13 @@ function Contender({ card, slot, number, first, champion, round, onPick, onZoom,
   );
 }
 
+/**
+ * Closes on a click, or when a mouse that was held down lets go. A finger sends its click only after it lifts,
+ * and by then that click would land on whatever is underneath.
+ */
 function Zoom({ card, onClose }: { card: BlindCard; onClose: () => void }) {
   return (
-    <button type="button" className="zoom" onClick={onClose} onPointerUp={onClose} aria-label="Close the larger view" autoFocus>
+    <button type="button" className="zoom" onClick={onClose} onPointerUp={(event) => event.pointerType === 'mouse' && onClose()} aria-label="Close the larger view" autoFocus>
       <img src={imageUrl(card, 1_920)} alt="" style={{ backgroundImage: `url("${imageUrl(card, playWidth())}")` }} draggable={false} />
     </button>
   );
@@ -297,6 +302,12 @@ function Verdict({ card, canToss, onZoom, onChoose }: {
   onChoose: (reaction: Reaction | null, from: Finish['from']) => void;
 }) {
   const calm = useReducedMotion();
+  // These buttons come up where the last pick was tapped, so they let the second half of a double tap go by.
+  const [awake, setAwake] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setAwake(true), 450);
+    return () => clearTimeout(timer);
+  }, []);
   const middle = (event: MouseEvent) => {
     const box = event.currentTarget.getBoundingClientRect();
     return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
@@ -315,7 +326,7 @@ function Verdict({ card, canToss, onZoom, onChoose }: {
           </button>
         </motion.div>
       </div>
-      <div className="stage-panel verdict">
+      <div className="stage-panel verdict" style={{ pointerEvents: awake ? undefined : 'none' }}>
         <h1>You kept this one. It’s…</h1>
         <div className="suits">
           {REACTIONS.map((reaction, index) => (

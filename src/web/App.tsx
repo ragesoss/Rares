@@ -1,9 +1,10 @@
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import type { DailyState, FriendPack, Reveal as Result, SealedPack } from '../shared/types.ts';
 import { ApiError, api } from './api.ts';
 import { Icons } from './art/Marks.tsx';
 import { Link, Problem, Waiting } from './components/Bits.tsx';
 import { Dialog } from './components/Dialog.tsx';
+import { Toast } from './components/Toast.tsx';
 import { setPrefs, usePrefs } from './prefs.ts';
 import { isPlaying, navigate, openPack, usePath } from './router.ts';
 import { About } from './screens/About.tsx';
@@ -40,7 +41,7 @@ const TABS = [
 ];
 
 export function App({ notice }: { notice?: ReactNode }) {
-  const { table, problem, toast: message } = useStore();
+  const { table, problem } = useStore();
   const path = usePath();
   const [play, setPlay] = useState<Play | null>(null);
   /** Bumped when a play changes what the page underneath should show. */
@@ -75,14 +76,24 @@ export function App({ notice }: { notice?: ReactNode }) {
     return () => document.removeEventListener('visibilitychange', onShow);
   }, [play]);
 
-  const abandon = (error: unknown) => {
+  // Answers can come in after the player has put that pack down and opened another, which has to stay open.
+  const inHand = useRef<string | null>(null);
+  inHand.current = play?.pack.id ?? null;
+  const putDown = (pack: SealedPack) => {
+    if (inHand.current === pack.id) stop();
+  };
+
+  const abandon = (pack: SealedPack, error: unknown) => {
     complain(error);
-    stop();
+    putDown(pack);
+    setTurn((count) => count + 1);
     void loadTable();
   };
 
-  const hold = (current: Play, finish: Finish, error: ApiError) =>
+  const hold = (current: Play, finish: Finish, error: ApiError) => {
+    if (inHand.current !== current.pack.id) return complain(error);
     setPlay((now) => (now?.pack.id === current.pack.id ? { ...current, finish, stuck: error.message } : now));
+  };
 
   const finishPack = async (current: Exclude<Play, { kind: 'daily' }>, finish: Finish) => {
     setPlay({ ...current, finish, stuck: undefined });
@@ -94,7 +105,7 @@ export function App({ notice }: { notice?: ReactNode }) {
       setTurn((count) => count + 1);
     } catch (error) {
       if (isOutage(error)) hold(current, finish, error);
-      else abandon(error);
+      else abandon(current.pack, error);
     }
   };
 
@@ -106,12 +117,11 @@ export function App({ notice }: { notice?: ReactNode }) {
       const [result] = await Promise.all([api.playDaily(current.day, { choices, ms, reaction, cards }), new Promise((done) => setTimeout(done, 700))]);
       setMe({ dailyPlayed: true, streak: result.streak });
       setTurn((count) => count + 1);
-      stop();
+      putDown(current.pack);
       void loadTable();
     } catch (error) {
-      if (isOutage(error)) return hold(current, finish, error);
-      abandon(error);
-      setTurn((count) => count + 1);
+      if (isOutage(error)) hold(current, finish, error);
+      else abandon(current.pack, error);
     }
   };
 
@@ -123,18 +133,19 @@ export function App({ notice }: { notice?: ReactNode }) {
       const { table: next } = await api.broken(card.id, pack.id);
       setTable(next);
       toast('One of those pictures wouldn’t load, so here’s a different pack.');
-      stop();
+      putDown(pack);
     } catch (error) {
-      abandon(error);
+      if (isOutage(error)) complain(error);
+      else abandon(pack, error);
     }
   };
 
   /** Today's five are the same for everyone, so they only change if the file is really gone. */
-  const checkDaily = async (card: { id: number }) => {
+  const checkDaily = async (pack: SealedPack, card: { id: number }) => {
     const { pulled } = await api.broken(card.id).catch(() => ({ pulled: false }));
     if (!pulled) return;
     toast('One of those pictures no longer exists, so today’s five has changed.');
-    stop();
+    putDown(pack);
     setTurn((count) => count + 1);
   };
 
@@ -176,7 +187,7 @@ export function App({ notice }: { notice?: ReactNode }) {
           canToss={play.kind === 'pack'}
           onQuit={stop}
           onFinish={(finish) => finishPlay(play, finish)}
-          onBroken={(card) => void (play.kind === 'pack' ? swapBroken(play.pack, card) : play.kind === 'daily' && checkDaily(card))}
+          onBroken={(card) => void (play.kind === 'pack' ? swapBroken(play.pack, card) : play.kind === 'daily' && checkDaily(play.pack, card))}
           onReported={play.kind === 'pack' ? (next) => { setTable(next); stop(); } : undefined}
         />
       )}
@@ -200,7 +211,7 @@ export function App({ notice }: { notice?: ReactNode }) {
           </div>
         </Dialog>
       )}
-      <div className="toast" role="status" data-on={message ? true : undefined}>{message?.text}</div>
+      <Toast />
     </>
   );
 }

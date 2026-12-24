@@ -37,7 +37,7 @@ export function Reveal({ finish, result, stuck, onRetry, onOpen, onClose }: {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'Escape') return onClose();
       const pack = result?.table.packs[Number(event.key) - 1];
       if (pack) onOpen(pack);
