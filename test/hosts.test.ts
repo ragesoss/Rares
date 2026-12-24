@@ -271,6 +271,17 @@ describe('a guest', () => {
     expect(shelf(world, token, 'funny').map((entry) => entry.id)).toEqual([9001, 9003]);
   });
 
+  it('doesn’t suggest pictures that have had a day, even if nobody played it', () => {
+    const [had] = JSON.parse(rollOver(world)!.cards) as number[];
+    world.advance(DAY);
+    rollOver(world);
+    world.db.run(`UPDATE cards SET tier = 1, suit = 'funny', tier_at = id WHERE id IN (?, 9001)`, had!);
+    expect(card(world, had!)).toMatchObject({ launch: 0, state: 'pool' });
+    const other = book(world, addDays(today(), 3), 'Sam');
+    expect(shelf(world, other, 'funny').map((entry) => entry.id)).toEqual([9001]);
+    expect(() => saveDesk(world, other, { picks: [{ id: had!, kind: 'funny' }] })).toThrow(/another day/);
+  });
+
   it('may bring a Featured Picture, which goes back to its old job afterwards', async () => {
     addCards(world, [makeCard(8200, { badge: 'featured' })]);
     saveDesk(world, token, { name: 'Robin', picks: [{ ...picks(8200)[0]!, id: 8200 }, ...picks(8001).slice(1)], kept: 8200 });

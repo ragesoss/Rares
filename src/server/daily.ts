@@ -53,17 +53,27 @@ export const numberOf = (ctx: Context, day: string): number =>
 
 type Candidate = Pick<CardRow, 'id' | 'author' | 'state' | 'suit'>;
 
-/** The best picture for an empty place, by somebody who isn't in the five already. */
+/**
+ * When hardly anybody played, a day's pictures get another go. But not before people have forgotten them,
+ * or a site with few players would show the same five day after day.
+ */
+const REST_DAYS = 60;
+
+/**
+ * The best picture for an empty place, by somebody who isn't in the five already. It's a new one, unless
+ * any kind will do and there is nothing else.
+ */
 function bestFor(ctx: Context, kind: Reaction | null, chosen: readonly Candidate[]): Candidate | undefined {
   // Legendaries first, longest-waiting first, then the best cards still climbing, then anything unseen.
   return ctx.db.get<Candidate>(
-    `SELECT id, author, state, suit FROM cards
+    `WITH lately AS (SELECT c.value AS id FROM dailies d, json_each(d.cards) c WHERE d.day > ?5)
+     SELECT id, author, state, suit FROM cards
      WHERE launch = 0 AND (state = 'final' OR (state = 'pool' AND held_by IS NULL AND (tier > 0 OR theme != 'wild')))
-       AND (?1 IS NULL OR suit = ?1)
+       AND (?1 IS NULL OR (suit = ?1 AND id NOT IN (SELECT id FROM lately)))
        AND id NOT IN (SELECT value FROM json_each(?2)) AND author NOT IN (SELECT value FROM json_each(?3))
-     ORDER BY state = 'final' DESC, tier DESC, CASE state WHEN 'final' THEN tier_at ELSE (id * ?4) % 1000003 END LIMIT 1`,
+     ORDER BY id IN (SELECT id FROM lately), state = 'final' DESC, tier DESC, CASE state WHEN 'final' THEN tier_at ELSE (id * ?4) % 1000003 END LIMIT 1`,
     kind, JSON.stringify(chosen.map((card) => card.id)), JSON.stringify(chosen.map((card) => card.author)),
-    1 + Math.floor(ctx.random() * 999_983),
+    1 + Math.floor(ctx.random() * 999_983), addDays(dayOf(ctx.now()), -REST_DAYS),
   );
 }
 

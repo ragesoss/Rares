@@ -207,13 +207,31 @@ describe('closing', () => {
     expect(crowned(world, 1)[0]).toMatchObject({ card: { id: 104 }, share: 0.5 });
   });
 
-  it('crowns nobody when hardly anyone played, and gives the five another go', async () => {
+  it('crowns nobody when hardly anyone played, and gives the five another go once people have forgotten them', async () => {
     keepCard(world, await join(world), 3);
     world.advance(DAY);
     rollOver(world);
     expect(crowned(world, 5)).toEqual([]);
+    expect(card(world, 3)).toMatchObject({ tier: 4, state: 'final' });
+    expect(cardsToday().filter((id) => id <= 5)).toEqual([]);
+    world.advance(59 * DAY);
     expect(cardsToday().toSorted()).toEqual([1, 2, 3, 4, 5]);
-    expect(card(world, 3).tier).toBe(4);
+  });
+
+  it('never has the same picture twice in a row, however few people play', () => {
+    const recent: number[][] = [];
+    // Everything has been found by somebody, and nothing ever gets enough votes.
+    world.db.run(`UPDATE cards SET tier = 1 + id % 3, suit = (SELECT value FROM json_each(?) WHERE key = id % 5) WHERE id > 5`, JSON.stringify(KINDS));
+    for (let day = 0; day < 6; day++, world.advance(DAY)) recent.push(cardsToday());
+    expect(recent.map((cards) => cards.length)).toEqual([5, 5, 5, 5, 5, 5]);
+    expect(new Set(recent.flat()).size).toBe(30);
+  });
+
+  it('would rather show a picture again than none at all', () => {
+    const first = cardsToday();
+    world.db.run(`UPDATE cards SET state = 'out' WHERE state != 'daily'`);
+    world.advance(DAY);
+    expect(cardsToday().toSorted()).toEqual(first.toSorted());
   });
 
   it('catches up after days with nobody around', async () => {

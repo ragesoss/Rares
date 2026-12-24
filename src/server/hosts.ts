@@ -224,16 +224,15 @@ function changeable(ctx: Context, token: string): FiveRow & { day: string } {
   return five;
 }
 
-/** A picture can be in one five only, or somebody would know the answer already. */
+/** A picture can be in one five only, or somebody would know the answer already. These have had their day, or have one coming. */
+const TAKEN = `SELECT json_extract(c.value, '$.id') FROM fives, json_each(fives.cards) c WHERE fives.id != ?1
+  UNION SELECT c.value FROM dailies, json_each(dailies.cards) c`;
+
 function usable(ctx: Context, five: FiveRow, id: number): CardWithFinder {
   const card = loadCards(ctx, [id])[0];
   if (!card) throw new GameError(404, 'card', 'One of those pictures has gone missing. Try adding it again.');
-  if (card.state === 'pulled') throw new GameError(409, 'pulled', 'That picture was taken out of the game, so it can’t be used.');
-  const taken = ctx.db.get(
-    `SELECT 1 FROM fives, json_each(fives.cards) c WHERE fives.id != ?1 AND json_extract(c.value, '$.id') = ?2
-     UNION SELECT 1 FROM dailies, json_each(dailies.cards) c WHERE c.value = ?2`, five.id, id,
-  );
-  if (taken) throw new GameError(409, 'taken', 'That picture belongs to another day already. Try a different one.');
+  if (card.state === 'pulled') throw new GameError(409, 'pulled', `“${card.name}” was taken out of the game. Choose a different picture.`);
+  if (ctx.db.get(`SELECT 1 WHERE ?2 IN (${TAKEN})`, five.id, id)) throw new GameError(409, 'taken', `“${card.name}” belongs to another day already. Choose a different picture.`);
   return card;
 }
 
@@ -246,12 +245,13 @@ export function bringIn(ctx: Context, token: string, card: NewCard): Card {
 
 /** Pictures of one kind that players have dug up, for a host who is a few short. One person's word will do, because the host has a look too. */
 export function shelf(ctx: Context, token: string, kind: Reaction): Card[] {
-  changeable(ctx, token);
+  const five = changeable(ctx, token);
   return ctx.db
     .all<CardWithFinder>(
       `SELECT ${CARD_COLUMNS} FROM ${CARD_FROM}
-       WHERE c.suit = ? AND c.tier >= ? AND c.launch = 0 AND (c.state = 'final' OR (c.state = 'pool' AND c.held_by IS NULL))
-       ORDER BY c.tier DESC, c.tier_at DESC LIMIT 12`, kind, TIER.uncommon,
+       WHERE c.suit = ?2 AND c.tier >= ?3 AND c.launch = 0 AND (c.state = 'final' OR (c.state = 'pool' AND c.held_by IS NULL))
+         AND c.id NOT IN (${TAKEN})
+       ORDER BY c.tier DESC, c.tier_at DESC LIMIT 12`, five.id, kind, TIER.uncommon,
     )
     .map((row) => toCard(ctx, row));
 }
