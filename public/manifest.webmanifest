@@ -1,0 +1,14 @@
+{
+  "name": "Rares",
+  "short_name": "Rares",
+  "description": "Five pictures a day. Keep one, and guess which ones your friends kept.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ff9ec4",
+  "theme_color": "#ff9ec4",
+  "icons": [
+    { "src": "/icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/icon-180.png", "type": "image/png", "sizes": "180x180" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ]
+}
