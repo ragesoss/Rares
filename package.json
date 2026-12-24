@@ -18,12 +18,14 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
+    "art": "node --disable-warning=ExperimentalWarning scripts/art.ts",
     "preview:build": "node --disable-warning=ExperimentalWarning scripts/build-preview.ts",
     "check": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
-    "hono": "^5.0.5"
+    "hono": "^5.0.5",
+    "jpeg-js": "^0.4.4"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

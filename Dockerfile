@@ -12,7 +12,7 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/src ./src
-COPY --from=build /app/data/starter.ndjson ./data/
+COPY --from=build /app/data/starter.ndjson /app/data/house.ndjson /app/data/poster.jpg ./data/
 RUN mkdir /data && chown node /data
 USER node
 VOLUME /data
