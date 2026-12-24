@@ -49,6 +49,12 @@ describe('reading Commons metadata', () => {
     expect(readableDate('Taken on 19 August 2018, 08:00:56')).toBe('19 August 2018');
     expect(readableDate('between 1890 and 1900')).toBe('between 1890 and 1900');
     expect(readableDate('Unknown date')).toBe('');
+    expect(readableDate('6 May 2003 (according to Exif data)')).toBe('6 May 2003');
+    expect(readableDate('c. 1900 (date created)')).toBe('c. 1900');
+    expect(readableDate('10 July 2010 (original upload date)')).toBe('');
+    expect(readableDate('Created: 1871. Coverage: 1871. Source Imprint: Washington')).toBe('1871');
+    expect(readableDate('19th century Photograph: 18 July 2012 (according to Exif data)')).toBe('19th century');
+    expect(readableDate('04.11.2013')).toBe('4 November 2013');
     expect(readableDate('0000-00-00')).toBe('');
   });
   it('finds the latest year mentioned', () => {

@@ -46,6 +46,7 @@ const MIGRATIONS: string[] = [
     last_daily   TEXT,
     last_played  INTEGER NOT NULL DEFAULT 0,
     simulated    INTEGER NOT NULL DEFAULT 0,
+    gone         INTEGER NOT NULL DEFAULT 0,
     created_at   INTEGER NOT NULL
   );
   CREATE INDEX players_points ON players(points DESC);
@@ -273,6 +274,8 @@ export interface PlayerRow {
   last_daily: string | null;
   last_played: number;
   simulated: number;
+  /** Asked to be forgotten. The row stays, empty, because old choices still point at it. */
+  gone: number;
   created_at: number;
 }
 

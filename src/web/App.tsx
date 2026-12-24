@@ -18,9 +18,17 @@ import { Review } from './screens/Review.tsx';
 import { type Finish, Session } from './screens/Session.tsx';
 import { complain, loadTable, refreshIfOld, setMe, setTable, toast, useStore } from './store.ts';
 
-type Play =
-  | { kind: 'pack' | 'friend'; pack: SealedPack; note?: string; finish?: Finish; result?: Result }
-  | { kind: 'daily'; day: string; pack: SealedPack; finish?: Finish };
+type Play = {
+  pack: SealedPack;
+  finish?: Finish;
+  /** Why the picks haven't reached the server yet. They're kept, so the player can try again. */
+  stuck?: string;
+} & (
+  | { kind: 'pack' | 'friend'; note?: string; result?: Result }
+  | { kind: 'daily'; day: string }
+);
+
+const isOutage = (error: unknown): error is ApiError => error instanceof ApiError && (error.status === 0 || error.status >= 500);
 
 const TABS = [
   { path: '/', name: 'Packs', Icon: Icons.Pack },
@@ -71,21 +79,25 @@ export function App({ notice }: { notice?: ReactNode }) {
     void loadTable();
   };
 
+  const hold = (current: Play, finish: Finish, error: ApiError) =>
+    setPlay((now) => (now?.pack.id === current.pack.id ? { ...current, finish, stuck: error.message } : now));
+
   const finishPack = async (current: Exclude<Play, { kind: 'daily' }>, finish: Finish) => {
-    setPlay({ ...current, finish });
+    setPlay({ ...current, finish, stuck: undefined });
     try {
       const { choices, ms, reaction } = finish;
       const result = await (current.kind === 'friend' ? api.playShared : api.play)(current.pack.id, { choices, ms, reaction });
       setTable(result.table);
-      setPlay((now) => (now?.pack.id === current.pack.id ? { ...current, finish, result } : now));
+      setPlay((now) => (now?.pack.id === current.pack.id ? { ...current, finish, result, stuck: undefined } : now));
       setTurn((count) => count + 1);
     } catch (error) {
-      abandon(error);
+      if (isOutage(error)) hold(current, finish, error);
+      else abandon(error);
     }
   };
 
   const finishDaily = async (current: Play & { kind: 'daily' }, finish: Finish) => {
-    setPlay({ ...current, finish });
+    setPlay({ ...current, finish, stuck: undefined });
     try {
       const { choices, ms, reaction } = finish;
       const [result] = await Promise.all([api.playDaily(current.day, { choices, ms, reaction }), new Promise((done) => setTimeout(done, 700))]);
@@ -94,10 +106,14 @@ export function App({ notice }: { notice?: ReactNode }) {
       stop();
       void loadTable();
     } catch (error) {
+      if (isOutage(error)) return hold(current, finish, error);
       if (error instanceof ApiError && error.code === 'played') setTurn((count) => count + 1);
       abandon(error);
     }
   };
+
+  const finishPlay = (current: Play, finish: Finish) =>
+    void (current.kind === 'daily' ? finishDaily(current, finish) : finishPack(current, finish));
 
   const swapBroken = async (pack: SealedPack, card: { id: number }) => {
     try {
@@ -141,7 +157,7 @@ export function App({ notice }: { notice?: ReactNode }) {
           note={play.kind === 'friend' ? play.note : undefined}
           canToss={play.kind === 'pack'}
           onQuit={stop}
-          onFinish={(finish) => void (play.kind === 'daily' ? finishDaily(play, finish) : finishPack(play, finish))}
+          onFinish={(finish) => finishPlay(play, finish)}
           onBroken={(card) => play.kind === 'pack' && void swapBroken(play.pack, card)}
           onReported={play.kind === 'pack' ? (next) => { setTable(next); stop(); } : undefined}
         />
@@ -151,6 +167,8 @@ export function App({ notice }: { notice?: ReactNode }) {
           key={`${play.pack.id}-reveal`}
           finish={play.finish}
           result={play.kind === 'daily' ? null : (play.result ?? null)}
+          stuck={play.stuck}
+          onRetry={() => play.finish && finishPlay(play, play.finish)}
           onOpen={(pack) => start({ kind: 'pack', pack })}
           onClose={stop}
         />

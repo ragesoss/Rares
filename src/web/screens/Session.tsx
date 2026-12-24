@@ -8,6 +8,7 @@ import { Icons, Suit } from '../art/Marks.tsx';
 import { Wrapper } from '../art/Wrapper.tsx';
 import { Picture, playWidth } from '../components/Card.tsx';
 import { Report } from '../components/Report.tsx';
+import { Room } from '../components/Room.tsx';
 import { getPrefs, setPrefs } from '../prefs.ts';
 import { sound } from '../sound.ts';
 
@@ -112,8 +113,8 @@ export function Session({ pack, cover, note, canToss, onFinish, onQuit, onBroken
   }, [phase, pick, undo, finish, zoomed, reporting, canToss, onQuit]);
 
   return (
-    <div className="session" data-phase={phase}>
-      <header className="session-bar">
+    <Room className="session" label="A pack of five pictures" data-phase={phase}>
+      <div className="session-bar">
         <button type="button" className="icon-button" onClick={onQuit} aria-label="Put the pack down"><Icons.Close /></button>
         <div className="pips" role="img" aria-label={phase === 'duel' ? `Choice ${round + 1} of ${ROUNDS}` : 'All chosen'}>
           {Array.from({ length: ROUNDS }, (_, index) => <i key={index} data-state={index < round ? 'done' : index === round ? 'now' : undefined} />)}
@@ -124,7 +125,7 @@ export function Session({ pack, cover, note, canToss, onFinish, onQuit, onBroken
             <button type="button" className="icon-button" onClick={() => setReporting(true)} disabled={phase === 'sealed'} aria-label="Report a picture"><Icons.Flag /></button>
           )}
         </div>
-      </header>
+      </div>
 
       {phase === 'sealed' && (
         <Opening
@@ -182,7 +183,7 @@ export function Session({ pack, cover, note, canToss, onFinish, onQuit, onBroken
           onDone={onReported}
         />
       )}
-    </div>
+    </Room>
   );
 }
 

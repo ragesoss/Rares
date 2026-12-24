@@ -211,7 +211,14 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 
 /** "2018-08-18 16:03:30" → "18 August 2018". Anything less tidy is left as the archive wrote it. */
 export function readableDate(text: string): string {
-  const date = text.replace(/^(taken on|taken in|circa|c\.)\s+/i, (lead) => (/^c/i.test(lead) ? 'c. ' : ''));
+  // The day somebody uploaded a file says nothing about when it was made.
+  if (/upload(ed)? date|^uploaded/i.test(text)) return '';
+  const date = text
+    .replace(/^(taken on|taken in|circa|c\.)\s+/i, (lead) => (/^c/i.test(lead) ? 'c. ' : ''))
+    .replace(/^(?:Created|Coverage): *\[?([^.;\]]+).*$/i, '$1')
+    .replace(/\s*\([^)]*\b(according to|date created)\b.*$/i, '')
+    .replace(/(?<=\S)\s*\bPhotograph: .*$/i, '')
+    .replace(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/, (_, day, month, year) => `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`);
   const iso = /^(\d{4})-(\d{2})(?:-(\d{2}))?\b/.exec(date);
   if (iso) {
     const month = MONTHS[Number(iso[2]) - 1];
@@ -296,13 +303,16 @@ function thumbTemplate(thumb: string | undefined, original: string): string | nu
 
 // ── What stays out of the game ──────────────────────────────────────────────
 
-/** Scanned pages. A fifth of large JPEGs on Commons are text, and text loses every duel anyway. */
+/**
+ * Scanned pages, and pictures nobody framed: street-view cars, index cards, fire insurance maps by the
+ * thousand. A fifth of large JPEGs on Commons are text, and text loses every duel anyway.
+ */
 export function isText(title: string, categories: string[]): boolean {
   return (
     /\(page \d+\)|\(\d+ of \d+\)|\bpage \d+ of \d+|\b(pg|page|pagina|folio|fol|seite|p\.) ?\d{1,4}\b|bpt6k|_?djvu|\(IA \w+|\bpdf\b/i.test(title) ||
-    /\b(newspaper|gazette|zeitung|courant|census|passport|birth certificate|marriage|death certificate|telegram|invoice|receipt|letter (from|to)|minutes of|transcript)\b/i.test(title) ||
+    /\b(newspaper|gazette|zeitung|courant|census|passport|birth certificate|marriage|death certificate|telegram|invoice|receipt|letter (from|to)|minutes of|transcript|sanborn|mapillary)\b/i.test(title) ||
     categories.some((category) =>
-      /^(scans? |scanned )|\b(newspapers?|documents|letters|correspondence|census|title pages|book pages|text|texts|typescripts|passports|certificates|signatures|autographs|logos|screenshots|diagrams|charts|flowcharts|qr codes|plaques|gravestones|headstones|tombstones|information boards|text logos|bookplates|indexes|account books|sheet music(?! covers))\b/i.test(category),
+      /^(scans? |scanned )|\b(newspapers?|documents|letters|correspondence|census|title pages|book pages|text|texts|typescripts|passports|certificates|signatures|autographs|logos|screenshots|diagrams|charts|flowcharts|qr codes|plaques|gravestones|headstones|tombstones|information boards|text logos|bookplates|index(es| cards)|account books|sheet music(?! covers)|sanborn|mapillary|360° panoramas)\b/i.test(category),
     )
   );
 }
@@ -317,15 +327,15 @@ const SENSITIVE = new RegExp(
     'nude|nudes|nudity|nudist\\w*|naked|topless|erotic\\w*|porn\\w*|sex|sexual\\w*|sexy|genital\\w*|penis\\w*|vulva\\w*|vagina\\w*|phall\\w+',
     'testic\\w+|breasts|nipples?|buttocks|lingerie|bdsm|fetish\\w*|masturbat\\w*|condoms?|striptease|brothels?|prostitut\\w*|orgasm\\w*|shunga|nackt\\w*|desnud\\w+|nudo|nuda',
     // Death and injury
-    'corpses?|cadavers?|dead (body|bodies|man|men|woman|soldiers?|child|people)|autops\\w+|human remains|mumm(y|ies|ified)|severed|mutilat\\w+|amputat\\w+|behead\\w*|decapitat\\w*',
+    'corpses?|cadavers?|écorchés?|flayed|plastinat\\w+|dead (body|bodies|man|men|woman|soldiers?|child|people)|autops\\w+|human remains|mumm(y|ies|ified)|severed|mutilat\\w+|amputat\\w+|behead\\w*|decapitat\\w*',
     'execut(ed|ions?)|gallows|guillotin\\w*|lynch(ed|ing|ings)|suicid\\w*|murder\\w*|massacres?|genocid\\w*|holocaust|shoah|concentration camps?|auschwitz|buchenwald|dachau|treblinka|tortur\\w+|mass graves?|war dead|casualties|wounded|wounds?|crucifixion',
-    'terroris\\w+|september 11|9/11|hostages?|roadkill|slaughter\\w*|carcass\\w*|abattoir|dissect\\w+|famine|starv\\w+',
+    'harvest of death|dead (\\w+ )?(animals?|birds?|bats?|cats?|dogs?|seals?|whales?|rats?|mice|mouse|fox(es)?|deer|horses?|cows?|cattle|sheep|lambs?|pigs?|monkeys?|rabbits?)|terroris\\w+|september 11|9/11|hostages?|roadkill|slaughter\\w*|carcass\\w*|abattoir|dissect\\w+|famine|starv\\w+',
     // Medicine
     'surger(y|ies)|surgical|tumou?rs?|cancer|carcinoma|lesions?|ulcers?|gangrene|leprosy|syphilis|gonorrh\\w+|smallpox|dermatolog\\w+|histopatholog\\w*|patholog\\w*|necrosis|fetus|foetus|abortion|stillb\\w+|feces|faeces|excrement|vomit\\w*',
     // Hate and oppression
     'nazis?|nazism|swastikas?|third reich|hitler\\w*|waffen|gestapo|klan|kkk|blackface|minstrels?|golliwogs?|racis[mt]\\w*|antisemit\\w*|ethnic stereotypes?|human zoos?|slaves?|slavery|enslaved|apartheid|segregat\\w+|internment|isis|isil|al-qaeda',
     // Slurs that turn up in old captions
-    'nigg\\w+|negro\\w*|coons?|pickaninn\\w+|darkies|darkey|squaws?|savages?|half-?breeds?|hottentots?|chinam[ae]n|japs?|gyps(y|ies)|midgets?|freaks?|cripples?|retard\\w*|lunatics?|insane',
+    'nigg\\w+|negro\\w*|coons?|pickaninn\\w+|darkies|darkey|squaws?|savages?|half-?breeds?|hottentots?|chinam[ae]n|japs?|gyps(y|ies)|midgets?|freaks?|cripples?|retard\\w*|lunatics?|insane|confederate\\w*|(sun|snake|ghost) dance\\w*',
     // Drugs, and politics of the moment
     'cocaine|heroin|methamphetamine|donald trump|vladimir putin|gaza|hamas|charlie hebdo',
   ].join('|').replace(/^/, '(?<![\\p{L}\\p{N}])(?:') + ')(?![\\p{L}\\p{N}])',
@@ -335,8 +345,16 @@ const SENSITIVE = new RegExp(
 const SENSITIVE_CATEGORY =
   /\b(caricatures? of (jews|africans|native)|circumcision|decomposition|dead animals|deaths? by|hunting trophies|big game hunting|bullfighting|cockfighting|dogfighting|whaling|flensing|parasitic diseases|skin diseases|human (skulls?|skeletons?|fetuses|anatomy)|conjoined|teratology|breastfeeding|childbirth|circus freaks|bikinis|swimwear|underwear|corsets|body painting|weapons? of mass|nuclear explosions over|war crimes|victims)\b/i;
 
-const PEOPLE_AT_EVENTS =
-  /\b(performing|performs|speaking|speaks|speech|posing|poses|delivers? remarks|attends|attending|attendees|interview(ed|ing)?|shakes? hands|meets with|candidate|president|senator|minister|congress(man|woman|ional)|governor|mayor|conference|convention|rally|panel discussion|award ceremony|press briefing|concert|marathon|championships?|vs\.?|my (wife|son|daughter|kids?|family|friends?))\b/i;
+const PEOPLE_AT_EVENTS = new RegExp(
+  '\\b(' + [
+    'performing|performs|speaking|speaks|speech|posing|poses|delivers? remarks|attends|attending|attendees|interview(ed|ing)?|shakes? hands|meets with|meeting with|debat(e|ing)',
+    'candidate|president|senator|minister|ministry|ambassador|commissioner|congress(man|woman|ional)?|governor|mayor|cadets?|airm[ae]n|soldiers|brigade|battalion|infantry|national guard',
+    'conference|convention|symposium|seminar|workshop (on|for|with|in|at|participants)|webinar|hackathon|edit-?a-?thon|wikimania|rally|panel discussion|award ceremony|press briefing|on strike|(school|climate|general) strike|protest(s|ers?|ing)?',
+    'concert|(world|on|\\d{4}) tour|marathon|championships?|championnats?|campeonato|play-?offs?|all-?stars?|league|liga|tournament|pokal\\w*|nba|nfl|nhl|fifa|uefa|olympi\\w+|vs\\.?',
+    'my (wife|son|daughter|kids?|family|friends?)',
+  ].join('|') + ')\\b',
+  'i',
+);
 
 /**
  * "Which one do you keep?" is a fine question about photographs and a rotten one about people.
@@ -348,7 +366,7 @@ function isPrivatePerson(restrictions: string, categories: string[], words: stri
   if (PEOPLE_AT_EVENTS.test(words)) return true;
   return categories.some(
     (category) =>
-      /\b(19[3-9]\d|20\d\d) births\b/i.test(category) ||
+      /\b(19[3-9]\d|20\d\d) births\b|\b(19[5-9]\d|20\d\d) events in\b|\b(concerts?|tour|cup|leagues?|championships?|tournaments?|playoffs|conferences?|symposiums?)\b/i.test(category) ||
       /\b(portraits?|portrait photographs|selfies?|headshots?|group photos?|group photographs|fashion models?|models|cosplay\w*|wikimedians|wikipedians|participants|attendees|weddings?|brides?|birthday\w*|graduat\w+|patients|refugees|homeless\w*|beggars?|facial expressions|smiling|people (by name|sleeping|sitting|smiling|eating))\b/i.test(category) ||
       /\b(child|children|babies|baby|infants?|toddlers?|boys?|girls?|kids|teenagers?|pupils|schoolchildren|students|orphans?|orphanages?|playgrounds?|families|mothers?|women|men|politicians|players|footballers|singers|musicians|actors|actresses|dancers|athletes|swimmers|gymnasts?|protesters|demonstrators|demonstrations)\b/i.test(category),
   );

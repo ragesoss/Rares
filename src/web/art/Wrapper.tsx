@@ -270,8 +270,7 @@ export function Wrapper({ theme, note, piece, className, style }: {
       className={['wrapper', className].filter(Boolean).join(' ')}
       style={{ ...style, ...(piece && { clipPath: piece === 'strip' ? TEAR.strip : TEAR.body }) }}
       viewBox={`0 0 ${W} ${H}`}
-      role="img"
-      aria-label={theme === 'daily' ? 'The Daily Five pack' : `${themeName(theme)} pack`}
+      aria-hidden="true"
     >
       <defs>
         <clipPath id={`${id}c`}><path d={OUTLINE} /></clipPath>

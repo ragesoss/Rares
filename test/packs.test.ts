@@ -21,6 +21,13 @@ describe('dealing', () => {
     expect(packs.every((pack) => new Set(pack.cards.map((entry) => entry.id)).size === 5)).toBe(true);
   });
 
+  it('gives newcomers cards that somebody has already kept', async () => {
+    const world = createWorld();
+    stockWorld(world, 60, 40);
+    world.db.run("UPDATE cards SET tier = 1 WHERE state = 'pool' AND id % 5 > 0");
+    for (let i = 0; i < 5; i++) dealTable(world, await join(world));
+    expect(world.db.all('SELECT tier, control_id FROM packs')).toEqual(Array(15).fill({ tier: 1, control_id: null }));
+  });
   it('leaves unopened packs where they were', async () => {
     const player = await join(world);
     expect(dealTable(world, player)).toEqual(dealTable(world, player));

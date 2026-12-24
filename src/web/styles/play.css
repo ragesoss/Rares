@@ -39,7 +39,7 @@
 
 /* ── Playing ───────────────────────────────────────────────────────────── */
 
-.session, .reveal { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; overflow: hidden; }
+.session, .reveal { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; overflow: hidden; outline: 0; }
 .session { background: #18171b; color: #fff; animation: lights 0.3s; --line: rgb(255 255 255 / 0.16); --ink-soft: #c9c4d0; --ink: #fff; }
 @keyframes lights { from { background: var(--table); } }
 .session-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(6px + env(safe-area-inset-top)) 8px 0; min-height: 52px; position: relative; z-index: 2; }

@@ -39,6 +39,7 @@ export function Packs({ table, onOpen }: { table: Table; onOpen: (pack: SealedPa
         </header>
       ) : (
         <header className="hello">
+          <h1 className="sr-only">Pick a pack</h1>
           <RankMeter points={me.points} />
           {me.unseen > 0 && <Away unseen={me.unseen} friends={me.friends} />}
         </header>

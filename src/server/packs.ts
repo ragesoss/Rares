@@ -79,12 +79,14 @@ export function sealed(ctx: Context, pack: PackRow): SealedPack {
 }
 
 function deal(ctx: Context, player: PlayerRow, theme: ThemeId): PackRow | null {
-  const climbing = ctx.random() < CLIMBING_RATE ? findClimbing(ctx, player, theme) : null;
+  // Nobody comes back after a dull first pack, so newcomers get cards other people have already kept.
+  const newcomer = player.packs === 0;
+  const climbing = newcomer || ctx.random() < CLIMBING_RATE ? findClimbing(ctx, player, theme) : null;
   const tier = climbing?.tier ?? TIER.common;
   const cards = climbing?.cards ?? findFresh(ctx, player, theme);
   if (cards.length < PACK_SIZE) return null;
 
-  const control = ctx.random() < CONTROL_RATE ? findControl(ctx, player, theme) : null;
+  const control = !newcomer && ctx.random() < CONTROL_RATE ? findControl(ctx, player, theme) : null;
   if (control !== null) cards[Math.floor(ctx.random() * PACK_SIZE)] = control;
 
   const pack: PackRow = {

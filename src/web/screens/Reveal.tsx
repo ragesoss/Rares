@@ -8,17 +8,20 @@ import { Icons, Suit, TierBadge } from '../art/Marks.tsx';
 import { Wrapper } from '../art/Wrapper.tsx';
 import { Link, Player, RankMeter } from '../components/Bits.tsx';
 import { Burst } from '../components/Burst.tsx';
-import { CardBack, CardFront, Picture, Tilt, playWidth } from '../components/Card.tsx';
+import { Flipper, Picture, Tilt, playWidth } from '../components/Card.tsx';
+import { Room } from '../components/Room.tsx';
 import { an, monthOf, plural } from '../format.ts';
 import { passOn } from '../share.ts';
 import { sound } from '../sound.ts';
 import type { Finish } from './Session.tsx';
 
 /** The color of the last tap floods the room, the card turns over, and you learn what you picked. */
-export function Reveal({ finish, result, onOpen, onClose }: {
+export function Reveal({ finish, result, stuck, onRetry, onOpen, onClose }: {
   finish: Finish;
   /** Null while the server is still thinking. */
   result: Result | null;
+  stuck?: string;
+  onRetry: () => void;
   onOpen: (pack: SealedPack) => void;
   onClose: () => void;
 }) {
@@ -44,7 +47,7 @@ export function Reveal({ finish, result, onOpen, onClose }: {
   }, [result, onOpen, onClose]);
 
   return (
-    <div className="reveal" data-suit={finish.reaction ?? undefined} data-tossed={tossed || undefined}>
+    <Room className="reveal" label="What you kept" data-suit={finish.reaction ?? undefined} data-tossed={tossed || undefined}>
       <motion.div
         className="flood"
         style={{ '--x': `${finish.from.x}px`, '--y': `${finish.from.y}px` } as CSSProperties}
@@ -52,10 +55,10 @@ export function Reveal({ finish, result, onOpen, onClose }: {
         animate={calm ? { opacity: 1 } : { clipPath: `circle(160vmax at ${finish.from.x}px ${finish.from.y}px)` }}
         transition={{ duration: calm ? 0.2 : 0.55, ease: [0.3, 0, 0.3, 1] }}
       />
-      <header className="session-bar">
+      <div className="session-bar">
         <button type="button" className="icon-button" onClick={onClose} aria-label="Back to the table"><Icons.Close /></button>
         {result && <RankMeter points={result.table.me.points} />}
-      </header>
+      </div>
       <div className="stage">
         <div className="stage-card">
           <AnimatePresence mode="wait" initial={false}>
@@ -82,10 +85,7 @@ export function Reveal({ finish, result, onOpen, onClose }: {
                 transition={{ type: 'spring', stiffness: 210, damping: 17 }}
               >
                 <Tilt className="fit">
-                  <button type="button" className="flipper" data-flipped={flipped || undefined} onClick={() => setFlipped(!flipped)} aria-label={flipped ? 'Show the picture' : 'Turn the card over'}>
-                    <CardFront card={result.kept} want={playWidth()} tier={result.to} />
-                    <CardBack card={result.kept} />
-                  </button>
+                  <Flipper card={result.kept} want={playWidth()} tier={result.to} flipped={flipped} onFlip={() => setFlipped(!flipped)} />
                 </Tilt>
               </motion.div>
             )}
@@ -93,6 +93,13 @@ export function Reveal({ finish, result, onOpen, onClose }: {
           {result && result.to > result.from && <Burst tier={result.to} />}
         </div>
 
+        {!result && stuck && (
+          <div className="stage-panel story" role="alert">
+            <h1>That didn’t go through</h1>
+            <p>{stuck} Your picks are safe here.</p>
+            <button type="button" className="button button-big" onClick={onRetry} autoFocus>Try again</button>
+          </div>
+        )}
         {result && (
           <motion.div
             className="stage-panel story"
@@ -128,7 +135,7 @@ export function Reveal({ finish, result, onOpen, onClose }: {
           </div>
         </nav>
       )}
-    </div>
+    </Room>
   );
 }
 
@@ -151,7 +158,7 @@ function Headline({ result }: { result: Result }) {
   const { outcome, kept, to, control } = result;
   const upset = control && !control.kept && outcome !== 'tossed' && outcome !== 'rushed';
   return (
-    <header className="headline">
+    <div className="headline" role="status">
       {(outcome === 'found' || outcome === 'raised') && <TierBadge tier={to} big />}
       {outcome === 'found' && (
         <>
@@ -189,7 +196,7 @@ function Headline({ result }: { result: Result }) {
         </>
       )}
       {upset && <p className="upset"><strong>Upset!</strong> It beat a Featured Picture that was hidden in the same pack.</p>}
-    </header>
+    </div>
   );
 }
 
@@ -197,7 +204,7 @@ function FriendHeadline({ result, friend }: { result: Result; friend: NonNullabl
   const { kept, outcome, others } = result;
   const theirs = others.find((card) => card.id === friend.kept);
   return (
-    <header className="headline">
+    <div className="headline" role="status">
       <TierBadge tier={result.to} big />
       <h1>You and {friend.from.name} {theirs ? 'disagree' : 'agree'}</h1>
       <p>
@@ -207,7 +214,7 @@ function FriendHeadline({ result, friend }: { result: Result; friend: NonNullabl
         {outcome === 'kept' && kept.finder?.id === friend.from.id && theirs === undefined && ' You both score if it climbs.'}
       </p>
       {result.share && <Link to={`/pack/${result.share}`}>See who kept what</Link>}
-    </header>
+    </div>
   );
 }
 

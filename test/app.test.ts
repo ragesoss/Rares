@@ -108,7 +108,7 @@ describe('playing over HTTP', () => {
   it('limits how many players one address can create', async () => {
     const app = start({ clientAddress: () => '192.0.2.1' });
     let last = 200;
-    for (let i = 0; i < 61; i++) last = (await browser(app).request('/api/table')).status;
+    for (let i = 0; i < 301; i++) last = (await browser(app).request('/api/table')).status;
     expect(last).toBe(429);
   });
 });

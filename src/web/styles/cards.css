@@ -59,7 +59,7 @@
 
 .tilt { perspective: 1100px; }
 .tilt > * { transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform 0.16s ease-out; }
-.flipper { display: grid; position: relative; transform-style: preserve-3d; border-radius: 12px; }
+.flipper { display: grid; position: relative; transform-style: preserve-3d; border-radius: 12px; cursor: pointer; }
 .tilt > .flipper { transition: transform 0.5s cubic-bezier(0.3, 1.2, 0.4, 1); }
 .tilt:hover > .flipper { transition-duration: 0.22s; }
 .tilt > .flipper[data-flipped] { transform: rotateX(var(--rx, 0deg)) rotateY(calc(180deg + var(--ry, 0deg))); transition-duration: 0.5s; }

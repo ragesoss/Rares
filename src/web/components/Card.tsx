@@ -62,11 +62,11 @@ export function CardFront({ card, want, tier = card.tier, suit = card.suit, plai
 }
 
 /** The gray cardboard side. */
-export function CardBack({ card, story }: { card: Card; story?: CardStory }) {
+export function CardBack({ card, story, shown }: { card: Card; story?: CardStory; shown: boolean }) {
   const record = story ? `${story.wins}–${story.losses}` : '';
   return (
-    <div className="card-back" style={ratioOf(card)}>
-      <div className="card-back-body">
+    <div className="card-back" style={ratioOf(card)} aria-hidden={!shown}>
+      <div className="card-back-body" tabIndex={shown ? 0 : undefined}>
         <header>
           <span className="card-number">No. {card.id}</span>
           <TierBadge tier={card.tier} />
@@ -82,6 +82,23 @@ export function CardBack({ card, story }: { card: Card; story?: CardStory }) {
         </dl>
         {card.description && card.description !== card.name && <p>{card.description}</p>}
       </div>
+    </div>
+  );
+}
+
+/** Both sides of one card. Tapping turns it over. Everything on the back is also in the text beside it, so this is for fun. */
+export function Flipper({ card, want, tier, story, flipped, onFlip }: {
+  card: Card;
+  want: number;
+  tier?: number;
+  story?: CardStory;
+  flipped: boolean;
+  onFlip: () => void;
+}) {
+  return (
+    <div className="flipper" data-flipped={flipped || undefined} onClick={onFlip}>
+      <CardFront card={card} want={want} tier={tier} />
+      <CardBack card={card} story={story} shown={flipped} />
     </div>
   );
 }
@@ -112,7 +129,7 @@ export function MiniCard({ card, fit = false, want = 330, onOpen, badge }: {
       <img src={imageUrl(card, want)} alt={card.name} loading="lazy" decoding="async" />
       <span className="mini-strip">
         {card.suit && <span className="card-suit"><Suit id={card.suit} size={13} /></span>}
-        <span className="card-name">{card.name}</span>
+        <span className="card-name" aria-hidden="true">{card.name}</span>
         <TierMark tier={card.tier} size={10} />
       </span>
       {badge}

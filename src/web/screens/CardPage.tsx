@@ -4,7 +4,7 @@ import type { CardStory } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { Icons, Suit, TierBadge } from '../art/Marks.tsx';
 import { Player, Problem, Waiting } from '../components/Bits.tsx';
-import { CardBack, CardFront, Tilt } from '../components/Card.tsx';
+import { Flipper, Tilt } from '../components/Card.tsx';
 import { Report } from '../components/Report.tsx';
 import { copyText, dateOf, longDay, plural } from '../format.ts';
 import { useLoad, useTitle } from '../hooks.ts';
@@ -35,10 +35,7 @@ function Story({ story }: { story: CardStory }) {
     <main className="card-page">
       <div className="card-page-card">
         <Tilt className="fit">
-          <button type="button" className="flipper" data-flipped={flipped || undefined} onClick={() => setFlipped(!flipped)} aria-label={flipped ? 'Show the picture' : 'Turn the card over'}>
-            <CardFront card={card} want={1_280} />
-            <CardBack card={card} story={story} />
-          </button>
+          <Flipper card={card} want={1_280} story={story} flipped={flipped} onFlip={() => setFlipped(!flipped)} />
         </Tilt>
         <button type="button" className="quiet" onClick={() => setFlipped(!flipped)}><Icons.Flip size={17} /> Turn it over</button>
       </div>

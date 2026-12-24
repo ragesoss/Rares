@@ -110,7 +110,7 @@ export function createApp(options: AppOptions): Hono {
     let player = await current(c);
     if (!player) {
       const address = options.clientAddress?.(c);
-      if (address && !allow(`join:${address}`, 60, 3_600_000)) {
+      if (address && !allow(`join:${address}`, 300, 3_600_000)) {
         throw new GameError(429, 'crowd', 'A lot of new players just arrived from your network. Try again in an hour.');
       }
       const session = await register(ctx);

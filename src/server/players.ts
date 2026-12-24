@@ -151,7 +151,7 @@ export function setTopFive(ctx: Context, player: PlayerRow, cardIds: number[]): 
 
 export function profile(ctx: Context, id: string): Profile {
   const player = playerById(ctx, id);
-  if (!player) throw new GameError(404, 'player', 'There is nobody here by that name.');
+  if (!player || player.gone) throw new GameError(404, 'player', 'There is nobody here by that name.');
   const counts = ctx.db.all<{ tier: number; cards: number }>(
     `SELECT c.tier, COUNT(*) AS cards FROM keeps k JOIN cards c ON c.id = k.card_id
      WHERE k.player_id = ? AND c.state != 'pulled' GROUP BY c.tier`, id,
@@ -316,7 +316,7 @@ export function forget(ctx: Context, player: PlayerRow): void {
     db.run('UPDATE climbs SET player_id = NULL WHERE player_id = ?', player.id);
     db.run('UPDATE events SET by_id = NULL WHERE by_id = ?', player.id);
     db.run(
-      `UPDATE players SET name = ?, pseudonym = ?, wm_id = NULL, wm_name = NULL, points = 0, streak = 0, last_daily = NULL WHERE id = ?`,
+      `UPDATE players SET name = ?, pseudonym = ?, wm_id = NULL, wm_name = NULL, points = 0, streak = 0, last_daily = NULL, gone = 1 WHERE id = ?`,
       `Former player ${randomId(8)}`, randomId(12), player.id,
     );
   });
