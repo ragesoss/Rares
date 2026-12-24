@@ -1,6 +1,7 @@
 /**
- * A small world for the copy of the game that runs in a browser tab: a hundred-odd pictures and
- * simulated players. The rules are the real ones; only the supply of pictures is faked.
+ * A small world that never runs out, for the demo and for the copy of the game that runs in a browser
+ * tab: a fixed box of pictures and simulated players. The rules are the real ones; only the supply of
+ * pictures is faked.
  */
 import type { NewCard } from '../server/commons.ts';
 import { type Context, shuffled } from '../server/context.ts';
@@ -17,6 +18,7 @@ export interface PreviewCard extends NewCard {
 }
 
 export const CROWD_SIZE = 36;
+const DAY = 86_400_000;
 type Crowd = Awaited<ReturnType<typeof createCrowd>>;
 
 export function tastes(cards: readonly Pick<PreviewCard, 'id' | 'appeal' | 'suit'>[]): CrowdOptions {
@@ -35,30 +37,32 @@ export function tastes(cards: readonly Pick<PreviewCard, 'id' | 'appeal' | 'suit
 const READY = PACK_SIZE + 1;
 /** In this many themes, a pack's worth of cards others have already kept. A small box would hardly ever have five by itself. */
 const CLIMBING = 6;
-/** Pictures from this many of the visitor's last packs don't come back yet. */
+/** Pictures from this many of the last packs visitors opened don't come back yet. */
 const RECENT = 4;
 
-/** Pictures that have had their run return as if nobody had ever seen them. What the visitor keeps is theirs for good. */
+/** Pictures that have had their run return as if nobody had ever seen them. What a visitor keeps is theirs for good. */
 export function goRound(ctx: Context, crowd: Crowd): void {
   const { db, random } = ctx;
-  const visitor = db.get<{ id: string }>('SELECT id FROM players WHERE simulated = 0 AND gone = 0 ORDER BY created_at DESC LIMIT 1')?.id ?? '';
+  // Whoever is playing right now. A demo can have more than one visitor.
+  const visitor = db.get<{ id: string }>('SELECT id FROM players WHERE simulated = 0 AND gone = 0 ORDER BY last_played DESC, created_at DESC LIMIT 1')?.id ?? '';
   const ready = (theme: string, tier: number) =>
     db.get<{ cards: number }>(
       `SELECT COUNT(*) AS cards FROM cards c WHERE c.state = 'pool' AND c.held_by IS NULL AND c.launch = 0 AND c.theme = ? AND c.tier = ?
        AND NOT EXISTS (SELECT 1 FROM seen s WHERE s.player_id = ? AND s.card_id = c.id)`, theme, tier, visitor,
     )!.cards;
-  /** Take cards back out of circulation, the ones the visitor met longest ago first. */
+  /** Take cards back out of circulation: first those no visitor has met, then the ones they met longest ago. */
   const renew = (theme: string, count: number): number[] => {
     const cards = db.all<{ id: number }>(
-      `WITH met AS (
+      `WITH visitors AS (SELECT id FROM players WHERE simulated = 0),
+       met AS (
          SELECT card.value AS id, MIN(p.ago) AS ago FROM (
-           SELECT cards, ROW_NUMBER() OVER (ORDER BY played_at DESC) AS ago FROM packs WHERE player_id = ?1 AND played_at IS NOT NULL
+           SELECT cards, ROW_NUMBER() OVER (ORDER BY played_at DESC) AS ago FROM packs WHERE player_id IN visitors AND played_at IS NOT NULL
          ) p, json_each(p.cards) card GROUP BY card.value)
        SELECT c.id FROM cards c LEFT JOIN met ON met.id = c.id
-       WHERE c.theme = ?2 AND c.held_by IS NULL AND (c.state = 'out' OR (c.state = 'pool' AND (c.tier > 0 OR met.id IS NOT NULL)))
-         AND COALESCE(met.ago, 1000) > ?3 AND c.id NOT IN (SELECT card_id FROM keeps WHERE player_id = ?1)
-       ORDER BY c.state = 'pool' AND met.id IS NULL, met.ago IS NOT NULL, met.ago DESC, c.tier, (c.id * ?4) % 1009 LIMIT ?5`,
-      visitor, theme, RECENT, 1 + Math.floor(random() * 1_000), count,
+       WHERE c.theme = ?1 AND c.held_by IS NULL AND (c.state = 'out' OR (c.state = 'pool' AND (c.tier > 0 OR met.id IS NOT NULL)))
+         AND COALESCE(met.ago, 1000) > ?2 AND c.id NOT IN (SELECT card_id FROM keeps WHERE player_id IN visitors)
+       ORDER BY c.state = 'pool' AND met.id IS NULL, met.ago IS NOT NULL, met.ago DESC, c.tier, (c.id * ?3) % 1009 LIMIT ?4`,
+      theme, RECENT, 1 + Math.floor(random() * 1_000), count,
     ).map((row) => row.id);
     for (const card of cards) forget(db, card);
     return cards;
@@ -95,6 +99,22 @@ export function passTime(ctx: Context, crowd: Crowd, packs: number): void {
   }
 }
 
+/** Some days of play leading up to now, so there are winners, finders and rarities to look at. */
+export function liveThrough(ctx: Context, crowd: Crowd, { days, packs }: { days: number; packs: number }, setClock: (time: number | null) => void): void {
+  const today = dayStart(dayOf(Date.now()));
+  for (let day = days; day > 0; day--) {
+    const start = today - day * DAY;
+    setClock(start);
+    crowd.playDaily(0.7);
+    for (let pack = 0; pack < packs; pack++) {
+      setClock(start + (pack * DAY) / 2 / packs);
+      passTime(ctx, crowd, 1);
+    }
+  }
+  setClock(null);
+  crowd.playDaily(0.4);
+}
+
 /** Live through the days this copy was closed, the last few of them at least. */
 export function catchUp(ctx: Context, crowd: Crowd, since: number, setClock: (time: number | null) => void): void {
   const now = Date.now();
@@ -128,10 +148,10 @@ export function dump(db: Db, day: string): Snapshot {
 
 /** Load a snapshot as if it had been taken today. */
 export function restore(db: Db, { day, tables }: Snapshot, today: string): void {
-  const days = Math.round((dayStart(today) - dayStart(day)) / 86_400_000);
+  const days = Math.round((dayStart(today) - dayStart(day)) / DAY);
   const moved = (column: string, value: SqlValue): SqlValue => {
     if (typeof value === 'string' && (column === 'day' || column === 'last_daily')) return addDays(value, days);
-    if (typeof value === 'number' && value > 0 && (column === 'at' || column === 'last_played' || column.endsWith('_at'))) return value + days * 86_400_000;
+    if (typeof value === 'number' && value > 0 && (column === 'at' || column === 'last_played' || column.endsWith('_at'))) return value + days * DAY;
     return value;
   };
   transaction(db, () => {

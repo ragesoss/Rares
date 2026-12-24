@@ -1,12 +1,13 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SqlJs } from 'sql.js/dist/sql-wasm-inline.js';
 import { loadSqlite, openInBrowser } from '../src/preview/sqlite.ts';
-import { type PreviewCard, clearOut, dump, passTime, restore, tastes, topUp } from '../src/preview/world.ts';
-import { createCrowd } from '../src/server/crowd.ts';
+import { type PreviewCard, clearOut, dump, liveThrough, passTime, restore, tastes, topUp } from '../src/preview/world.ts';
+import { createCrowd, gaussian, seeded } from '../src/server/crowd.ts';
 import { dailyState } from '../src/server/daily.ts';
 import type { PackRow } from '../src/server/db.ts';
 import { dealTable, playPack } from '../src/server/packs.ts';
 import { binder, me } from '../src/server/players.ts';
+import { loadStarterSet } from '../src/server/site.ts';
 import { addCards } from '../src/server/stock.ts';
 import { dayOf } from '../src/shared/rules.ts';
 import { THEMES } from '../src/shared/themes.ts';
@@ -52,6 +53,51 @@ describe('a small box of pictures', () => {
     expect(outcomes.get('raised')).toBeGreaterThan(10);
     // Whatever a real player holds keeps its history.
     for (const { card } of binder(world, player.id)) expect(card.tier).toBeGreaterThan(0);
+  });
+
+  it('looks after everybody who is visiting, and not just the last one in', async () => {
+    const world = createWorld(6);
+    const cards = smallBox(24);
+    addCards(world, cards);
+    const crowd = await createCrowd(world, 12, tastes(cards));
+    const visitors = [await join(world), await join(world)];
+    const kept = visitors.map(() => new Set<number>());
+    for (let turn = 0; turn < 60; turn++) {
+      const visitor = visitors[turn % 2]!;
+      const table = dealTable(world, reload(world, visitor));
+      expect(table, `packs on the table after ${turn}`).toHaveLength(3);
+      world.advance(30_000);
+      const result = playPack(world, reload(world, visitor), table[turn % 3]!.id, { choices: [1, 0, 1, 0], ms: [900, 900, 900, 900], reaction: 'funny' });
+      kept[turn % 2]!.add(result.kept.id);
+      passTime(world, crowd, 3);
+    }
+    for (const [index, visitor] of visitors.entries()) {
+      expect(new Set(binder(world, visitor.id).map((entry) => entry.card.id))).toEqual(kept[index]);
+    }
+  });
+
+  it('fills the demo, and keeps it filled', async () => {
+    let clock: number | null = Date.now() - 11 * DAY;
+    const world = { ...createWorld(7), now: () => clock ?? Date.now() };
+    const log = vi.spyOn(console, 'log').mockReturnValue();
+    loadStarterSet(world);
+    log.mockRestore();
+    const crowd = await createCrowd(world, 50, { appeal: (id) => gaussian(seeded(id)) });
+    liveThrough(world, crowd, { days: 10, packs: 50 }, (time) => (clock = time));
+    const visitor = await join(world);
+    expect(dailyState(world, visitor).yesterday, 'a winner yesterday').not.toBeNull();
+    const met = new Set<number>();
+    for (let turn = 0; turn < 60; turn++) {
+      const table = dealTable(world, reload(world, visitor));
+      expect(table, `packs on the table after ${turn}`).toHaveLength(3);
+      const pack = table[turn % 3]!;
+      const again = pack.cards.filter((card) => met.has(card.id));
+      expect(again, 'pictures seen before').toEqual([]);
+      for (const card of pack.cards) met.add(card.id);
+      clock = (clock ?? Date.now()) + 30_000;
+      playPack(world, reload(world, visitor), pack.id, { choices: [1, 0, 1, 0], ms: [900, 900, 900, 900], reaction: 'funny' });
+      passTime(world, crowd, 8);
+    }
   });
 
   it('lets go of cards whose pictures the next edition leaves out', async () => {

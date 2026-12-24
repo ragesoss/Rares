@@ -30,7 +30,7 @@ npm start          # http://localhost:8787
 
 A new checkout comes with about 2,200 cards to play with, and fetches more from Commons as it runs. Pictures always load from Wikimedia's servers; only their descriptions are stored.
 
-To see it with other people around, run `npm run demo`. The other players are simulated, every page says so, and nothing is saved.
+To see it with other people around, run `npm run demo` after building. The other players are simulated, every page says so, and nothing is saved.
 
 ## Put it online
 
