@@ -89,7 +89,7 @@ Days turn at 08:00 UTC, when most of the Americas are asleep and Europe is havin
 
 ### The house's days
 
-The two weeks in [`data/house.ndjson`](data/house.ndjson) were chosen, and their stories written, by the AI that helped build this game. The About page says so. Every story comes with a link for reading more and checking it. That doesn't make it right, so corrections are very welcome.
+The two weeks in [`data/house.ndjson`](data/house.ndjson) were chosen, and their stories written, by the AI that helped build this game. The About page says so. Every story comes with a link for reading more and checking it. The AI worked from web searches and couldn't open most of those pages itself, so go through the stories once before you invite people. Corrections are very welcome.
 
 They are used in order, on days that no guest has taken. To write your own, change the file and restart. Days that have been played stay as they were.
 
