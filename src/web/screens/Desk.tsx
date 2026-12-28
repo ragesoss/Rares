@@ -155,7 +155,7 @@ const Figure = ({ name, value, children }: { name: string; value: string; childr
 
 // ── Who hosts next? ─────────────────────────────────────────────────────────
 
-const PLANS: Record<Booking['plan'], string> = { guest: 'Guest', house: 'House five', crowd: 'Vote' };
+const PLANS: Record<Booking['plan'], string> = { guest: 'Guest', house: 'House five', crowd: 'Players vote' };
 
 function Hosts({ bookings, house, shareUrl, onBook, onUnbook }: {
   bookings: Booking[];

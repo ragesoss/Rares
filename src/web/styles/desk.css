@@ -74,7 +74,7 @@
 @media (min-width: 640px) { .desk-book { grid-template-columns: 180px 1fr auto; } }
 .desk-calendar { width: 100%; }
 .desk-calendar tbody tr { border-top: 1px solid var(--line); height: 34px; }
-.desk-calendar tbody td:nth-child(2) { overflow-wrap: anywhere; }
+.desk-calendar tbody td:nth-child(2) { min-width: 4.75rem; overflow-wrap: anywhere; }
 .desk-calendar tr:not([data-plan='guest']) td:nth-child(2) { color: var(--ink-soft); }
 .desk-calendar .buttons { justify-content: flex-end; }
 .desk-reports { display: grid; gap: 22px; }
