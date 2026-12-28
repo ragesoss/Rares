@@ -1,0 +1,12 @@
+.git
+node_modules
+dist
+dist-preview
+data/*.db*
+data/pictures
+data/preview.ndjson
+e2e
+test
+test-results
+playwright-report
+.env*

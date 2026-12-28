@@ -1,0 +1,84 @@
+/* ── A host's desk ─────────────────────────────────────────────────────── */
+
+.host-desk { max-width: 980px; gap: 40px; }
+.host-state { position: sticky; top: 8px; z-index: 3; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 20px; padding: 12px 18px; border-radius: 14px; background: #1d1a5e; color: #fff; font-weight: 600; box-shadow: var(--shadow); }
+.host-state > span { font-weight: 480; }
+.host-state[data-ready] { background: #0c6f43; }
+.host-you { max-width: 620px; }
+.host-headline { font: 400 1.5rem / 1.15 var(--display); }
+.host-slots { display: grid; gap: 34px; }
+.host-slots > li { display: grid; gap: 12px; padding-top: 24px; border-top: 2px solid var(--line); }
+.host-slots > li > header { display: flex; align-items: center; gap: 10px; }
+.host-slots .kind { margin-right: auto; font-size: 0.95rem; }
+.host-slot { display: grid; gap: 18px; }
+.host-slot figure { display: grid; gap: 8px; align-content: start; font-size: 0.88rem; }
+.host-slot img { justify-self: center; max-width: 100%; max-height: 420px; padding: 7px; background: #fff; border-radius: 3px; box-shadow: var(--shadow); }
+.host-words { display: grid; gap: 14px; align-content: start; }
+.host-words textarea { resize: vertical; }
+.host-keep { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 6px 18px 6px 14px; border-radius: 99px; background: var(--table-up); font-weight: 680; cursor: pointer; }
+.host-keep:has(:checked) { background: var(--sun); color: #1d1a5e; }
+.host-keep input { width: 20px; height: 20px; margin: 0; accent-color: #1d1a5e; }
+.host-empty { display: grid; place-items: center; align-content: center; gap: 8px; min-height: 150px; border: 3px dashed var(--line); border-radius: 14px; font-weight: 680; text-align: center; }
+.host-empty:hover { background: var(--table-up); }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+.shelf button { width: 100%; }
+.shelf img { width: 100%; aspect-ratio: 1; object-fit: cover; border: 4px solid #fff; border-radius: 4px; background: #fff; }
+.shelf button:hover img { border-color: var(--sun); }
+@media (min-width: 760px) { .host-slot { grid-template-columns: 1fr 1fr; gap: 32px; } }
+
+/* ── The operator's desk ───────────────────────────────────────────────── */
+
+.desk { max-width: 1000px; gap: 48px; }
+.desk-door { max-width: 460px; }
+.desk-figures { display: grid; gap: 14px; }
+.desk-figures > div { display: grid; align-content: start; gap: 4px; padding: 18px 20px; border-radius: 16px; background: var(--table-up); }
+.desk-figures dt { font-weight: 660; }
+.desk-figures dd { font-size: 0.92rem; color: var(--ink-soft); }
+.desk-figures strong { display: block; font: 640 2.5rem / 1.15 var(--text); color: var(--ink); }
+@media (min-width: 760px) { .desk-figures { grid-template-columns: repeat(3, 1fr); } }
+
+/* Dark for the ones who came back, a lighter step of the same for the rest. */
+.desk { --back-bar: var(--ink); --other-bar: light-dark(#6d68b4, #997690); }
+.key { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 0.92rem; }
+.key span { display: inline-flex; align-items: center; gap: 7px; }
+.key span::before { content: ''; width: 14px; height: 14px; border-radius: 3px; background: var(--back-bar); }
+.key span[data-part='other']::before { background: var(--other-bar); }
+.desk table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.desk thead th { font-size: 0.86rem; font-weight: 600; color: var(--ink-soft); }
+.desk :is(th, td) { padding: 5px 12px 5px 0; text-align: left; }
+.desk-days { width: 100%; max-width: 760px; }
+.desk-days th:first-child { width: 64px; font-weight: 600; white-space: nowrap; }
+.desk-days td:nth-child(3) { width: 52px; font-weight: 700; }
+.desk-days :is(th, td):last-child { width: 70px; padding-right: 0; text-align: right; }
+.desk-bar { display: flex; gap: 2px; height: 16px; }
+.desk-bar i { height: 100%; }
+.desk-bar i[data-part='back'] { flex: 0 0 calc(var(--back) * 100%); background: var(--back-bar); }
+.desk-bar i[data-part='other'] { flex: 0 0 calc(var(--other) * 100%); background: var(--other-bar); }
+.desk-bar i:last-child { border-radius: 0 4px 4px 0; }
+.desk-days tr:hover td, .desk-days tr:hover th { background: var(--table-up); }
+
+.desk-scroll { overflow-x: auto; }
+.desk-groups :is(th, td) { white-space: nowrap; }
+.desk-groups th[scope='row'] { font-weight: 660; }
+.desk-groups small { font-weight: 480; color: var(--ink-soft); }
+.desk-groups tbody td:nth-child(n + 4), .desk-groups thead th:nth-child(n + 4) { min-width: 36px; padding: 0; text-align: center; }
+.desk-groups tbody td:nth-child(n + 4) { height: 34px; border: 2px solid var(--table); font-weight: 640; }
+.desk-groups td[data-step] { background: var(--table-up); }
+.desk-groups td[data-step='1'] { background: color-mix(in srgb, var(--ink) 13%, var(--table-up)); }
+.desk-groups td[data-step='2'] { background: color-mix(in srgb, var(--ink) 28%, var(--table-up)); }
+.desk-groups td[data-step='3'] { background: color-mix(in srgb, var(--ink) 78%, var(--table-up)); color: var(--table); }
+.desk-groups td[data-step='4'] { background: var(--ink); color: var(--table); }
+
+.desk-book { grid-template-columns: 1fr; align-items: end; max-width: 720px; }
+.desk-book .select select { width: 100%; min-height: 48px; border-radius: 12px; }
+@media (min-width: 640px) { .desk-book { grid-template-columns: 180px 1fr auto; } }
+.desk-calendar { width: 100%; }
+.desk-calendar tbody tr { border-top: 1px solid var(--line); height: 34px; }
+.desk-calendar tbody td:nth-child(2) { overflow-wrap: anywhere; }
+.desk-calendar tr:not([data-plan='guest']) td:nth-child(2) { color: var(--ink-soft); }
+.desk-calendar .buttons { justify-content: flex-end; }
+.desk-reports { display: grid; gap: 22px; }
+.desk-reports li { display: grid; gap: 14px; }
+.desk-reports img { max-height: 320px; max-width: 100%; border-radius: 8px; }
+.desk-reports li > div { display: grid; gap: 10px; align-content: start; }
+@media (min-width: 720px) { .desk-reports li { grid-template-columns: 320px 1fr; } }

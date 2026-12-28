@@ -1,26 +1,47 @@
 {
-  "name": "Rares",
-  "version": "0.1.0",
+  "name": "rares",
+  "version": "1.0.0",
   "private": true,
-  "devDependencies": {
-    "react-native-scripts": "1.14.0",
-    "jest-expo": "~27.0.0",
-    "react-test-renderer": "16.3.1"
+  "description": "Five pictures a day. Keep one, and guess which ones your friends kept.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.20"
   },
-  "main": "./node_modules/react-native-scripts/build/bin/crna-entry.js",
   "scripts": {
-    "start": "react-native-scripts start",
-    "eject": "react-native-scripts eject",
-    "android": "react-native-scripts android",
-    "ios": "react-native-scripts ios",
-    "test": "jest"
-  },
-  "jest": {
-    "preset": "jest-expo"
+    "dev": "node --disable-warning=ExperimentalWarning scripts/dev.ts",
+    "build": "vite build",
+    "start": "node --disable-warning=ExperimentalWarning src/server/main.ts",
+    "demo": "node --disable-warning=ExperimentalWarning scripts/demo.ts",
+    "stock": "node --disable-warning=ExperimentalWarning scripts/stock.ts",
+    "simulate": "node --disable-warning=ExperimentalWarning scripts/simulate.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "art": "node --disable-warning=ExperimentalWarning scripts/art.ts",
+    "preview:build": "node --disable-warning=ExperimentalWarning scripts/build-preview.ts",
+    "check": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
-    "expo": "^27.0.1",
-    "react": "16.3.1",
-    "react-native": "~0.55.2"
+    "@hono/node-server": "^2.1.13",
+    "hono": "^5.0.5",
+    "jpeg-js": "^0.4.4"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/shrikhand": "^5.3.1",
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "motion": "^15.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sql.js": "^1.17.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }

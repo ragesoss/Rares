@@ -1,201 +1,146 @@
-This project was bootstrapped with [Create React Native App](https://github.com/react-community/create-react-native-app).
+# Rares
 
-Below you'll find information about performing common tasks. The most recent version of this guide is available [here](https://github.com/react-community/create-react-native-app/blob/master/react-native-scripts/template/README.md).
+![Five numbered pictures on a pink table, and the words: Five pictures. I kept one. Guess which.](public/og.jpg)
 
-## Table of Contents
+Every day there are five new pictures, the same for everybody. You keep one. Then you guess which ones your friends kept, and they guess yours.
 
-* [Updating to New Releases](#updating-to-new-releases)
-* [Available Scripts](#available-scripts)
-  * [npm start](#npm-start)
-  * [npm test](#npm-test)
-  * [npm run ios](#npm-run-ios)
-  * [npm run android](#npm-run-android)
-  * [npm run eject](#npm-run-eject)
-* [Writing and Running Tests](#writing-and-running-tests)
-* [Environment Variables](#environment-variables)
-  * [Configuring Packager IP Address](#configuring-packager-ip-address)
-* [Customizing App Display Name and Icon](#customizing-app-display-name-and-icon)
-* [Sharing and Deployment](#sharing-and-deployment)
-  * [Publishing to Expo's React Native Community](#publishing-to-expos-react-native-community)
-  * [Building an Expo "standalone" app](#building-an-expo-standalone-app)
-  * [Ejecting from Create React Native App](#ejecting-from-create-react-native-app)
-    * [Build Dependencies (Xcode & Android Studio)](#build-dependencies-xcode-android-studio)
-    * [Should I Use ExpoKit?](#should-i-use-expokit)
-* [Troubleshooting](#troubleshooting)
-  * [Networking](#networking)
-  * [iOS Simulator won't open](#ios-simulator-wont-open)
-  * [QR Code does not scan](#qr-code-does-not-scan)
+There's always a beautiful one, a strange one, a funny one, a moving one and a fascinating one, so people disagree. You choose blind: no titles, no likes, and no peeking at what anybody else kept. Afterwards you find out who kept what, and what you were all looking at.
 
-## Updating to New Releases
+The pictures come from Wikimedia Commons, which holds more than 150 million free files. Hardly anyone has looked at most of them. Every choice becomes open data, so playing helps to find the good ones.
 
-You should only need to update the global installation of `create-react-native-app` very rarely, ideally never.
+## How it works
 
-Updating the `react-native-scripts` dependency of your app should be as simple as bumping the version number in `package.json` and reinstalling your project's dependencies.
+**Every day has somebody to guess.** A host chooses the five, keeps one, and tells the stories afterwards. Some days that's a guest with a day of their own. On other days it's the house. When the house has run out of days, the pictures come from the players' own finds, and you guess which one most people will keep.
 
-Upgrading to a new version of React Native requires updating the `react-native`, `react`, and `expo` package versions, and setting the correct `sdkVersion` in `app.json`. See the [versioning guide](https://github.com/react-community/create-react-native-app/blob/master/VERSIONS.md) for up-to-date information about package version compatibility.
+**Groups don't need accounts.** You start one, send its link to a chat, and whoever opens it can join, up to twenty people. After your guesses the game writes a note for the chat that says who is still missing and gives nothing away. After three days without a sign of somebody, nobody waits for them until they're back. It also keeps track of who reads whom best.
 
-## Available Scripts
+**Anybody can be asked to guess yours.** Every player gets a link with their own pick behind it, and the five pictures show up in the chat along with it. Whoever follows it keeps one first, and guesses then.
 
-If Yarn was installed when the project was initialized, then dependencies will have been installed via Yarn, and you should probably use it to run these commands as well. Unlike dependency installation, command running syntax is identical for Yarn and NPM at the time of this writing.
+**Packs are where the pictures come from.** You open a pack of five, compare them two at a time, and keep the last one standing. That card goes into a new pack for a stranger who has never seen it. If they keep it too, it climbs a tier.
 
-### `npm start`
+| Tier | Picked by | Survives |
+| --- | --- | --- |
+| Uncommon | 1 person | 1 in 5 |
+| Rare | 2 people | 1 in 25 |
+| Epic | 3 people | 1 in 125 |
+| Legendary | 4 people | 1 in 625 |
+| Mythic | everybody, on its day | one a day |
 
-Runs your app in development mode.
+So rarity isn't a dice roll. It's a count of people who picked the same picture out of five without knowing anything about it. The last tap of a pack says what the picture is: beautiful, strange, funny, moving or fascinating. Commons doesn't record that anywhere, and it's what Today's five needs.
 
-Open it in the [Expo app](https://expo.io) on your phone to view it. It will reload if you save edits to your files, and you will see build errors and logs in the terminal.
+## Run it
 
-Sometimes you may need to reset or clear the React Native packager's cache. To do so, you can pass the `--reset-cache` flag to the start script:
+You need Node 22.20 or newer. There is no database to install.
 
-```
-npm start --reset-cache
-# or
-yarn start --reset-cache
+```sh
+npm install
+npm run build
+npm start          # http://localhost:8787
 ```
 
-#### `npm test`
+A new checkout comes with two weeks of days, about 2,200 cards for packs, and it fetches more from Commons as it runs. Players' browsers load the pictures from Wikimedia's servers. Only the descriptions are stored.
 
-Runs the [jest](https://github.com/facebook/jest) test runner on your tests.
+To see it with other people around, run `npm run demo` after building. Everybody else in it is simulated, every page says so, and nothing is saved.
 
-#### `npm run ios`
+## Put it online
 
-Like `npm start`, but also attempts to open your app in the iOS Simulator if you're on a Mac and have it installed.
+Rares is one small Node process and one SQLite file, so any machine with a real disk will do.
 
-#### `npm run android`
-
-Like `npm start`, but also attempts to open your app on a connected Android device or emulator. Requires an installation of Android build tools (see [React Native docs](https://facebook.github.io/react-native/docs/getting-started.html) for detailed setup). We also recommend installing Genymotion as your Android emulator. Once you've finished setting up the native build environment, there are two options for making the right copy of `adb` available to Create React Native App:
-
-##### Using Android Studio's `adb`
-
-1. Make sure that you can run adb from your terminal.
-2. Open Genymotion and navigate to `Settings -> ADB`. Select “Use custom Android SDK tools” and update with your [Android SDK directory](https://stackoverflow.com/questions/25176594/android-sdk-location).
-
-##### Using Genymotion's `adb`
-
-1. Find Genymotion’s copy of adb. On macOS for example, this is normally `/Applications/Genymotion.app/Contents/MacOS/tools/`.
-2. Add the Genymotion tools directory to your path (instructions for [Mac](http://osxdaily.com/2014/08/14/add-new-path-to-path-command-line/), [Linux](http://www.computerhope.com/issues/ch001647.htm), and [Windows](https://www.howtogeek.com/118594/how-to-edit-your-system-path-for-easy-command-line-access/)).
-3. Make sure that you can run adb from your terminal.
-
-#### `npm run eject`
-
-This will start the process of "ejecting" from Create React Native App's build scripts. You'll be asked a couple of questions about how you'd like to build your project.
-
-**Warning:** Running eject is a permanent action (aside from whatever version control system you use). An ejected app will require you to have an [Xcode and/or Android Studio environment](https://facebook.github.io/react-native/docs/getting-started.html) set up.
-
-## Customizing App Display Name and Icon
-
-You can edit `app.json` to include [configuration keys](https://docs.expo.io/versions/latest/guides/configuration.html) under the `expo` key.
-
-To change your app's display name, set the `expo.name` key in `app.json` to an appropriate string.
-
-To set an app icon, set the `expo.icon` key in `app.json` to be either a local path or a URL. It's recommended that you use a 512x512 png file with transparency.
-
-## Writing and Running Tests
-
-This project is set up to use [jest](https://facebook.github.io/jest/) for tests. You can configure whatever testing strategy you like, but jest works out of the box. Create test files in directories called `__tests__` or with the `.test` extension to have the files loaded by jest. See the [the template project](https://github.com/react-community/create-react-native-app/blob/master/react-native-scripts/template/App.test.js) for an example test. The [jest documentation](https://facebook.github.io/jest/docs/en/getting-started.html) is also a wonderful resource, as is the [React Native testing tutorial](https://facebook.github.io/jest/docs/en/tutorial-react-native.html).
-
-## Environment Variables
-
-You can configure some of Create React Native App's behavior using environment variables.
-
-### Configuring Packager IP Address
-
-When starting your project, you'll see something like this for your project URL:
-
-```
-exp://192.168.0.2:19000
+```sh
+docker build -t rares .
+docker run -p 8787:8787 -v rares:/data \
+  -e PUBLIC_URL=https://rares.example \
+  -e WIKIMEDIA_USER_AGENT="Rares/1.0 (https://rares.example; you@rares.example)" \
+  -e CONTACT=you@rares.example \
+  -e ADMIN_TOKEN=something-long-and-random \
+  rares
 ```
 
-The "manifest" at that URL tells the Expo app how to retrieve and load your app's JavaScript bundle, so even if you load it in the app via a URL like `exp://localhost:19000`, the Expo client app will still try to retrieve your app at the IP address that the start script provides.
+Put a web server with HTTPS in front of it. Run one copy only, because SQLite wants a single writer on a local disk. That also rules out Toolforge's shared storage. On Wikimedia's side, a Cloud VPS instance is a better home.
 
-In some cases, this is less than ideal. This might be the case if you need to run your project inside of a virtual machine and you have to access the packager via a different IP address than the one which prints by default. In order to override the IP address or hostname that is detected by Create React Native App, you can specify your own hostname via the `REACT_NATIVE_PACKAGER_HOSTNAME` environment variable:
+**Don't leave out `WIKIMEDIA_USER_AGENT`.** Wikimedia's picture server turns away programs that don't say who runs them and how to reach that person. People could still play, but links in chats would come with the same picture every day instead of the day's five.
 
-Mac and Linux:
+| Variable | What it does |
+| --- | --- |
+| `PUBLIC_URL` | The address people use. Links, cookies and sign-in need it when there's a proxy in front. |
+| `WIKIMEDIA_USER_AGENT` | How the server introduces itself to Commons. It has to include contact details. |
+| `CONTACT` | An email or web address for people who would like to host a day. The About page shows it. |
+| `ADMIN_TOKEN` | Opens the desk at `/desk`. |
+| `TRUST_PROXY` | Set to `1` behind a proxy, so sign-ups are limited per visitor and not for everyone at once. |
+| `WIKIMEDIA_CLIENT_ID`, `WIKIMEDIA_CLIENT_SECRET` | Turn on signing in with a Wikimedia account. |
+| `DATABASE_PATH` | Where the data lives. `data/rares.db` unless you say otherwise. |
+| `STOCK_LEVEL` | Unseen cards to keep ready per theme. 400 by default. |
+| `RESTOCK` | Set to `off` and the server never talks to Commons: no new cards, and no pictures of the five for links. |
+| `PORT`, `HOST` | 8787 on every interface by default. |
 
+**Signing in with Wikimedia** is optional. Register an OAuth 2.0 client at [Special:OAuthConsumerRegistration](https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose/oauth2) on Meta, with `https://your.site/auth/wikimedia/callback` as the callback and "User identity verification only" as the grant.
+
+**Back it up** with `sqlite3 rares.db ".backup copy.db"`, which is safe while the game is running. The picks people make can't be recreated.
+
+## Run the days
+
+Days turn at 08:00 UTC, when most of the Americas are asleep and Europe is having breakfast. The desk at `/desk` is for whoever runs the game.
+
+**Do people come back?** The desk starts with the two numbers that say whether this works: how many groups still play in their second week, and how many groups were started by somebody who came from another one. A group counts as still playing when at least two of its people play on the same day, on at least two days of that week.
+
+**Hosts.** Give somebody a day, and the desk makes a private link for them. Behind it they choose five pictures from a shelf, or bring their own from Commons, write a few lines about each, and keep one. If they don't finish in time, the house steps in, so nobody can leave a day empty.
+
+**Reported pictures.** A report takes a picture out of play until you put it back or remove it for good. Pictures that somebody chose for Today's five stay until a few people have reported them. Otherwise one person could spoil the day for everybody.
+
+### The house's days
+
+The two weeks in [`data/house.ndjson`](data/house.ndjson) were chosen, and their stories written, by the AI that helped build this game. The About page says so. Every story comes with a link for reading more and checking it. The AI worked from web searches and couldn't open most of those pages itself, so go through the stories once before you invite people. Corrections are very welcome.
+
+They are used in order, on days that no guest has taken. To write your own, change the file and restart. Days that have been played stay as they were.
+
+## The data
+
+Every choice is published under [CC0](https://creativecommons.org/publicdomain/zero/1.0/) as CSV. A day is added when it's over.
+
+- `/data/days.csv`: every Today's five, with what kind each picture was, how many people kept it, and which one the host kept
+- `/data/cards.csv`: every picture that has been in a pack, with its tier, suit, wins and losses
+- `/data/duels.csv`: every head-to-head in a pack, with the winner and how long it took
+- `/data/reactions.csv`: every time somebody called a picture beautiful, strange, funny, moving or fascinating
+- `/daily.xml`: a feed of each day's favorite
+
+`mid` is the file's M-number on Commons, so it joins up with structured data and the query services. Some things to know before you use the numbers:
+
+- **In `days.csv`, look at `position`.** Everybody sees a day's five in the same order, and being first or in the middle of the table may help. Compare within a day, not between days: a good picture among four better ones gets few votes.
+- **`plays` leaves some people out:** those who took less than a second and a half, those who came after the day was over, and whoever had found the picture they kept.
+- **`kept` is 0 when the player threw the whole pack back.** Its last winner beat the other four, and still wasn't worth keeping.
+- **Leave out rows where `counted` is 0.** Those are packs finished in under three seconds, faster than anyone can look at five pictures.
+- **About one pack in seven hides a Featured Picture.** They never climb. They are there as a benchmark: if players didn't keep them well above one time in five, the ladder wouldn't mean much.
+- **Nobody is named, and nicknames, groups and guesses aren't in there at all.** Today's five comes as totals, because in a small group friends could work out whose pick a single row was. Packs are numbered afresh in every file and shuffled within each day, so nothing says that two of them were opened by the same person. The site does credit people on the cards they kept in packs, though. Look up the pack that ended with such a card and you see the four pictures it beat, and what the player called it. That is why players get made-up names there, and why somebody who signs in with Wikimedia has to ask before their username is shown.
+
+The descriptions of files come from Commons, where they are CC BY-SA. The pictures themselves belong to their authors, under the license shown with each of them.
+
+## What gets in
+
+Each theme draws from Commons categories picked for it, listed in [`veins.ts`](src/server/veins.ts). Wild packs are a random draw from every large JPEG on Commons. Before a file becomes a card, [`commons.ts`](src/server/commons.ts) drops scanned text, maps by the sheet, nudity, gore, hate, recent portraits of private people and event snapshots. These filters are blunt on purpose. They throw out good pictures too, but there are 95 million to choose from.
+
+## Work on it
+
+```sh
+npm run dev         # server and front end, both reloading as you edit
+npm run check       # types, unit tests, build
+npm run e2e         # the whole game in real browsers, phone and desktop
+npm run simulate    # does the ladder find good pictures? ask a simulated crowd
+npm run stock       # fetch cards ahead of time, or make a new starter set
+npm run art         # draw the pictures behind shared links again
+npm run preview:build   # a copy that runs in a browser tab, with no server
 ```
-REACT_NATIVE_PACKAGER_HOSTNAME='my-custom-ip-address-or-hostname' npm start
-```
 
-Windows:
-```
-set REACT_NATIVE_PACKAGER_HOSTNAME='my-custom-ip-address-or-hostname'
-npm start
-```
+| Folder | What's there |
+| --- | --- |
+| `src/shared` | The rules, as pure functions used by everything else |
+| `src/server` | Days, guesses, groups, packs, scoring, Commons, the API |
+| `src/web` | The game itself, in React |
+| `src/preview` | The same server running inside the browser |
+| `data` | The house's days and the cards a new copy starts with |
+| `scripts` | The commands above |
 
-The above example would cause the development server to listen on `exp://my-custom-ip-address-or-hostname:19000`.
+If you change how cards climb, run `npm run simulate` before and after. It gives every card a hidden "true" appeal and reports how good the cards in each tier really are.
 
-## Sharing and Deployment
+## License
 
-Create React Native App does a lot of work to make app setup and development simple and straightforward, but it's very difficult to do the same for deploying to Apple's App Store or Google's Play Store without relying on a hosted service.
-
-### Publishing to Expo's React Native Community
-
-Expo provides free hosting for the JS-only apps created by CRNA, allowing you to share your app through the Expo client app. This requires registration for an Expo account.
-
-Install the `exp` command-line tool, and run the publish command:
-
-```
-$ npm i -g exp
-$ exp publish
-```
-
-### Building an Expo "standalone" app
-
-You can also use a service like [Expo's standalone builds](https://docs.expo.io/versions/latest/guides/building-standalone-apps.html) if you want to get an IPA/APK for distribution without having to build the native code yourself.
-
-### Ejecting from Create React Native App
-
-If you want to build and deploy your app yourself, you'll need to eject from CRNA and use Xcode and Android Studio.
-
-This is usually as simple as running `npm run eject` in your project, which will walk you through the process. Make sure to install `react-native-cli` and follow the [native code getting started guide for React Native](https://facebook.github.io/react-native/docs/getting-started.html).
-
-#### Should I Use ExpoKit?
-
-If you have made use of Expo APIs while working on your project, then those API calls will stop working if you eject to a regular React Native project. If you want to continue using those APIs, you can eject to "React Native + ExpoKit" which will still allow you to build your own native code and continue using the Expo APIs. See the [ejecting guide](https://github.com/react-community/create-react-native-app/blob/master/EJECTING.md) for more details about this option.
-
-## Troubleshooting
-
-### Networking
-
-If you're unable to load your app on your phone due to a network timeout or a refused connection, a good first step is to verify that your phone and computer are on the same network and that they can reach each other. Create React Native App needs access to ports 19000 and 19001 so ensure that your network and firewall settings allow access from your device to your computer on both of these ports.
-
-Try opening a web browser on your phone and opening the URL that the packager script prints, replacing `exp://` with `http://`. So, for example, if underneath the QR code in your terminal you see:
-
-```
-exp://192.168.0.1:19000
-```
-
-Try opening Safari or Chrome on your phone and loading
-
-```
-http://192.168.0.1:19000
-```
-
-and
-
-```
-http://192.168.0.1:19001
-```
-
-If this works, but you're still unable to load your app by scanning the QR code, please open an issue on the [Create React Native App repository](https://github.com/react-community/create-react-native-app) with details about these steps and any other error messages you may have received.
-
-If you're not able to load the `http` URL in your phone's web browser, try using the tethering/mobile hotspot feature on your phone (beware of data usage, though), connecting your computer to that WiFi network, and restarting the packager. If you are using a VPN you may need to disable it.
-
-### iOS Simulator won't open
-
-If you're on a Mac, there are a few errors that users sometimes see when attempting to `npm run ios`:
-
-* "non-zero exit code: 107"
-* "You may need to install Xcode" but it is already installed
-* and others
-
-There are a few steps you may want to take to troubleshoot these kinds of errors:
-
-1. Make sure Xcode is installed and open it to accept the license agreement if it prompts you. You can install it from the Mac App Store.
-2. Open Xcode's Preferences, the Locations tab, and make sure that the `Command Line Tools` menu option is set to something. Sometimes when the CLI tools are first installed by Homebrew this option is left blank, which can prevent Apple utilities from finding the simulator. Make sure to re-run `npm/yarn run ios` after doing so.
-3. If that doesn't work, open the Simulator, and under the app menu select `Reset Contents and Settings...`. After that has finished, quit the Simulator, and re-run `npm/yarn run ios`.
-
-### QR Code does not scan
-
-If you're not able to scan the QR code, make sure your phone's camera is focusing correctly, and also make sure that the contrast on the two colors in your terminal is high enough. For example, WebStorm's default themes may [not have enough contrast](https://github.com/react-community/create-react-native-app/issues/49) for terminal QR codes to be scannable with the system barcode scanners that the Expo app uses.
-
-If this causes problems for you, you may want to try changing your terminal's color theme to have more contrast, or running Create React Native App from a different terminal. You can also manually enter the URL printed by the packager script in the Expo app's search bar to load it manually.
+The code is [MIT](LICENSE).
