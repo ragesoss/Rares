@@ -117,7 +117,7 @@ h1, h2, h3, p, li, .button, .quiet, .keepers { overflow-wrap: anywhere; }
 .top a:not(.wordmark) { padding: 10px 12px; font-weight: 640; text-decoration: none; border-radius: 99px; }
 .top a:not(.wordmark):hover { background: var(--line); }
 .top a[aria-current]:not(.wordmark) { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 7px; }
-.wordmark { font: 400 2rem / 1 var(--display); text-decoration: none; margin-right: auto; padding-top: 4px; }
+.wordmark { font: 400 clamp(1.25rem, 12vw - 1.2rem, 2rem) / 1 var(--display); text-decoration: none; margin-right: auto; padding-top: 4px; }
 .top nav { display: none; }
 .tabs {
   position: fixed; inset: auto 0 0; z-index: 5; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
@@ -133,7 +133,7 @@ h1, h2, h3, p, li, .button, .quiet, .keepers { overflow-wrap: anywhere; }
   .tabs { display: none; }
   .top { padding: 18px 28px 0; max-width: 1240px; width: 100%; margin: 0 auto; }
   .top nav { display: flex; gap: 2px; margin-right: 10px; }
-  .wordmark { font-size: 2.5rem; }
+  .wordmark { font-size: clamp(1.5rem, 10vw - 3.5rem, 2.5rem); }
 }
 
 .notice { margin: 8px auto 0; padding: 6px 16px; width: fit-content; max-width: calc(100% - 32px); font-size: 0.85rem; font-weight: 560; background: var(--table-up); border-radius: 99px; text-align: center; }

@@ -1,6 +1,6 @@
-# Rares
+# Rare Commons
 
-![Five numbered pictures on a pink table, and the words: Five pictures. I kept one. Guess which.](public/og.jpg)
+![Five numbered pictures on a pink table with the words “Five pictures. Guess which.” and the Rare Commons name.](public/og.jpg)
 
 Every day there are five new pictures, the same for everybody. You keep one. Then you guess which ones your friends kept, and they guess yours.
 
@@ -44,17 +44,19 @@ To see it with other people around, run `npm run demo` after building. Everybody
 
 ## Put it online
 
-Rares is one small Node process and one SQLite file, so any machine with a real disk will do.
+Rare Commons is one small Node process and one SQLite file, so any machine with a real disk will do.
 
 ```sh
-docker build -t rares .
+docker build -t rare-commons .
 docker run -p 8787:8787 -v rares:/data \
-  -e PUBLIC_URL=https://rares.example \
-  -e WIKIMEDIA_USER_AGENT="Rares/1.0 (https://rares.example; you@rares.example)" \
-  -e CONTACT=you@rares.example \
+  -e PUBLIC_URL=https://rare-commons.example \
+  -e WIKIMEDIA_USER_AGENT="RareCommons/1.0 (https://rare-commons.example; you@rare-commons.example)" \
+  -e CONTACT=you@rare-commons.example \
   -e ADMIN_TOKEN=something-long-and-random \
-  rares
+  rare-commons
 ```
+
+The Docker volume `rares` and database file `rares.db` keep their original names so existing installations can use the same data.
 
 Put a web server with HTTPS in front of it. Run one copy only, because SQLite wants a single writer on a local disk. That also rules out Toolforge's shared storage. On Wikimedia's side, a Cloud VPS instance is a better home.
 

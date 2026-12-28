@@ -34,9 +34,9 @@ export async function drawPost({ cards, who, address }: Post): Promise<Blob> {
   pen.textBaseline = 'alphabetic';
   headline(pen, 'Five pictures.', 60, 120, 88);
   headline(pen, `${who} kept one.`, 60, 210, 88);
-  headline(pen, 'Guess which.', 60, 1238, 104);
+  headline(pen, 'Guess which.', 60, 1238, 88);
   pen.textAlign = 'right';
-  headline(pen, 'Rares', SIZE.width - 60, 1232, 50, TOMATO);
+  headline(pen, 'Rare Commons', SIZE.width - 60, 1232, 38, TOMATO);
   pen.textAlign = 'left';
 
   const places = arrange(cards.map(tableRatio), TABLE.width, TABLE.height, TABLE.gap).map((place) => ({ ...place, x: place.x + TABLE.x, y: place.y + TABLE.y }));

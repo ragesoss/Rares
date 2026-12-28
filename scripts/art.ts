@@ -20,10 +20,10 @@ const html = `<!doctype html><meta charset="utf-8"><style>
   main { height: ${POSTER.height}px; background: #ff9ec4; }
   h1 { position: absolute; left: 46px; top: 42px; font: inherit; letter-spacing: -0.5px; }
   h1 em { display: block; margin-top: 26px; font-style: normal; color: #1d1a5e; }
-  p { position: absolute; left: 48px; top: ${POSTER.height - 96}px; font-size: 44px; color: #f0452c; }
+  p { position: absolute; left: 48px; top: ${POSTER.height - 96}px; font-size: 38px; color: #f0452c; }
   b { position: absolute; top: ${POSTER.height}px; width: ${DISC.size}px; height: ${DISC.size}px; background: #fff; display: grid; place-items: center; font: inherit; }
   i { width: ${2 * DISC.radius - 11}px; height: ${2 * DISC.radius - 11}px; border-radius: 50%; background: #f0452c; color: #fff; display: grid; place-items: center; font: 400 37px/1 Shrikhand; padding: 0 3px 2px 0; }
-</style><main></main><h1>Five<br>pictures.<em>Guess<br>which.</em></h1><p>Rares</p>
+</style><main></main><h1>Five<br>pictures.<em>Guess<br>which.</em></h1><p>Rare Commons</p>
 ${[1, 2, 3, 4, 5].map((number, index) => `<b style="left:${index * DISC.size}px"><i>${number}</i></b>`).join('')}`;
 
 const browser = await chromium.launch();

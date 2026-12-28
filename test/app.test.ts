@@ -11,8 +11,8 @@ import { addCards } from '../src/server/cards.ts';
 import { DAY, type World, card, createWorld, houseDay, join, keepCard, makeCard, playFor, stockWorld } from './helpers.ts';
 
 let world: World;
-const SHELL = '<!doctype html><html><head><title>Rares</title><!--meta--></head><body><div id="root"></div></body></html>';
-const start = (options: Partial<AppOptions> = {}) => createApp({ ctx: world, shell: SHELL, publicUrl: 'https://rares.test', ...options });
+const SHELL = '<!doctype html><html><head><title>Rare Commons</title><!--meta--></head><body><div id="root"></div></body></html>';
+const start = (options: Partial<AppOptions> = {}) => createApp({ ctx: world, shell: SHELL, publicUrl: 'https://rare-commons.test', ...options });
 
 /** A browser with a cookie jar. */
 function browser(app: Hono) {
@@ -20,7 +20,7 @@ function browser(app: Hono) {
   return {
     jar,
     async request(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) {
-      const response = await app.request(`https://rares.test${path}`, {
+      const response = await app.request(`https://rare-commons.test${path}`, {
         method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
         headers: { cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; '), ...init.headers },
@@ -53,7 +53,7 @@ describe('a day over HTTP', () => {
     const visitor = browser(start());
     const { me, config } = await visitor.json<Hello>('/api/hello');
     expect(me).toMatchObject({ playedToday: false, groups: 0, nickname: null });
-    expect(config.shareUrl).toBe('https://rares.test');
+    expect(config.shareUrl).toBe('https://rare-commons.test');
     // Nobody has asked for packs yet, so none are dealt.
     expect(world.db.all('SELECT 1 FROM packs')).toEqual([]);
 
@@ -81,7 +81,7 @@ describe('a day over HTTP', () => {
   });
 
   it('needs somebody to play it', async () => {
-    expect((await start().request('https://rares.test/api/rounds/today')).status).toBe(401);
+    expect((await start().request('https://rare-commons.test/api/rounds/today')).status).toBe(401);
   });
 
   it('brings somebody along for a new visitor, where that is set up', async () => {
@@ -262,7 +262,7 @@ describe('playing packs over HTTP', () => {
 
   it('survives garbage and hides what went wrong', async () => {
     const app = start();
-    const response = await app.request('https://rares.test/api/link', { method: 'POST', body: '{nope' });
+    const response = await app.request('https://rare-commons.test/api/link', { method: 'POST', body: '{nope' });
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: 'json', message: 'That request was garbled.' });
   });
@@ -274,7 +274,7 @@ describe('playing packs over HTTP', () => {
   });
 
   it('needs a session to act', async () => {
-    const response = await start().request('https://rares.test/api/packs/x/play', { method: 'POST', body: '{}' });
+    const response = await start().request('https://rare-commons.test/api/packs/x/play', { method: 'POST', body: '{}' });
     expect(response.status).toBe(401);
   });
 
@@ -283,7 +283,7 @@ describe('playing packs over HTTP', () => {
     await visitor.request('/api/table');
     const response = await visitor.request('/api/me/name', { method: 'POST', headers: { origin: 'https://evil.test' } });
     expect(response.status).toBe(403);
-    expect((await visitor.request('/api/me/name', { method: 'POST', headers: { origin: 'https://rares.test' } })).status).toBe(200);
+    expect((await visitor.request('/api/me/name', { method: 'POST', headers: { origin: 'https://rare-commons.test' } })).status).toBe(200);
   });
 
   it('slows down anyone going implausibly fast', async () => {
@@ -325,8 +325,8 @@ describe('card pages', () => {
     const row = rollOver(world)!;
     const [id] = JSON.parse(row.cards) as number[];
     world.db.run('UPDATE cards SET tier = 3 WHERE id = ?', id!);
-    expect((await start().request(`https://rares.test/api/cards/${id}`)).status).toBe(403);
-    const gallery = (await (await start().request('https://rares.test/api/gallery')).json()) as { total: number };
+    expect((await start().request(`https://rare-commons.test/api/cards/${id}`)).status).toBe(403);
+    const gallery = (await (await start().request('https://rare-commons.test/api/gallery')).json()) as { total: number };
     expect(gallery.total).toBe(0);
   });
 });
@@ -337,7 +337,7 @@ describe('the gallery', () => {
     world.db.run('UPDATE cards SET used = 3 WHERE id = 1');
     world.db.run(`UPDATE cards SET badge = 'quality' WHERE id = 2`);
     const ids = async (query: string) =>
-      ((await (await start().request(`https://rares.test/api/gallery?${query}`)).json()) as { cards: { id: number }[] }).cards.map((entry) => entry.id);
+      ((await (await start().request(`https://rare-commons.test/api/gallery?${query}`)).json()) as { cards: { id: number }[] }).cards.map((entry) => entry.id);
     expect(await ids('')).toEqual([6, 5, 4, 3, 2, 1]);
     expect(await ids('gems=1')).toEqual([6, 5, 4, 3]);
     expect(await ids('suit=beautiful')).toEqual([]);
@@ -366,18 +366,18 @@ describe('the picture for a link', () => {
         return new Uint8Array([1, 2, 3]);
       },
     });
-    const response = await app.request('https://rares.test/five/today.jpg');
+    const response = await app.request('https://rare-commons.test/five/today.jpg');
     expect(response.headers.get('content-type')).toBe('image/jpeg');
     expect(await response.arrayBuffer()).toHaveProperty('byteLength', 3);
     expect(asked).toEqual([JSON.parse(rollOver(world)!.cards)]);
     for (const path of ['nonsense', '2020-01-01']) {
-      const missing = await app.request(`https://rares.test/five/${path}.jpg`);
+      const missing = await app.request(`https://rare-commons.test/five/${path}.jpg`);
       expect([missing.status, missing.headers.get('location')]).toEqual([302, '/og.jpg']);
     }
   });
   it('is never worth an error', async () => {
     const quiet = vi.spyOn(console, 'error').mockReturnValue();
-    const response = await start({ poster: () => Promise.reject(new Error('Commons is down')) }).request('https://rares.test/five/today.jpg');
+    const response = await start({ poster: () => Promise.reject(new Error('Commons is down')) }).request('https://rare-commons.test/five/today.jpg');
     expect(response.headers.get('location')).toBe('/og.jpg');
     quiet.mockRestore();
   });
@@ -385,7 +385,7 @@ describe('the picture for a link', () => {
 
 describe('open data', () => {
   const download = async (name: string) => {
-    const response = await start().request(`https://rares.test/data/${name}.csv`);
+    const response = await start().request(`https://rare-commons.test/data/${name}.csv`);
     const text = await response.text();
     return { response, text, rows: text.trim().split('\n').slice(1).map((line) => line.split(',')) };
   };
@@ -435,6 +435,7 @@ describe('open data', () => {
     endDay();
     const { response, text, rows } = await download('duels');
     expect(response.headers.get('content-type')).toMatch(/text\/csv/);
+    expect(response.headers.get('content-disposition')).toBe('attachment; filename="rare-commons-duels.csv"');
     expect(text.split('\n')[0]).toBe('day,pack,round,champion,challenger,winner,ms,kept,counted');
     expect(rows.map((row) => row.join())).toEqual([
       '2026-06-01,1,1,M1,M2,M2,900,1,1',
@@ -513,7 +514,7 @@ describe('open data', () => {
     expect(text).toContain('M1,"File:A ""good"", one.jpg",Uncommon,2026-06-01,strange,4,0,,0,wild,');
     expect(rows.map((row) => row[0])).toEqual(['M1', 'M2', 'M4', 'M9001']);
     expect(rows.at(-1)).toMatchObject({ 2: 'Common', 5: '0', 6: '1', 7: 'featured' });
-    expect((await start().request('https://rares.test/data/secrets.csv')).status).toBe(404);
+    expect((await start().request('https://rare-commons.test/data/secrets.csv')).status).toBe(404);
   });
 });
 
@@ -542,7 +543,7 @@ describe('reporting one of the five', () => {
 describe('reviewing reports', () => {
   it('is locked without the right token, and entirely when none is set', async () => {
     const ask = (app: Hono, token: string) =>
-      app.request('https://rares.test/api/admin/reports', { headers: { authorization: `Bearer ${token}` } });
+      app.request('https://rare-commons.test/api/admin/reports', { headers: { authorization: `Bearer ${token}` } });
     expect((await ask(start(), '')).status).toBe(403);
     expect((await ask(start({ adminToken: 'right' }), 'wrong')).status).toBe(403);
     expect((await ask(start({ adminToken: 'right' }), 'right')).status).toBe(200);
@@ -550,7 +551,7 @@ describe('reviewing reports', () => {
   it('can’t be blocked by somebody guessing from elsewhere', async () => {
     const app = start({ adminToken: 'right', clientAddress: (c) => c.req.header('x-from') });
     const ask = (from: string, token: string) =>
-      app.request('https://rares.test/api/admin/reports', { headers: { authorization: `Bearer ${token}`, 'x-from': from } });
+      app.request('https://rare-commons.test/api/admin/reports', { headers: { authorization: `Bearer ${token}`, 'x-from': from } });
     let last = 0;
     for (let i = 0; i < 61; i++) last = (await ask('198.51.100.1', 'wrong')).status;
     expect(last).toBe(429);
@@ -601,8 +602,9 @@ describe('pages', () => {
   it('describe themselves to link previews without trusting Commons text', async () => {
     world.db.run(`UPDATE cards SET name = '<script>alert(1)</script> $& fox' WHERE id = 1`);
     playFor(world, await join(world), [1, 2, 3, 4, 5], 1);
-    const html = await (await start().request('https://rares.test/card/1')).text();
-    expect(html).toContain('<title>&lt;script&gt;alert(1)&lt;/script&gt; $&amp; fox — Uncommon on Rares</title>');
+    const html = await (await start().request('https://rare-commons.test/card/1')).text();
+    expect(html).toContain('<meta property="og:site_name" content="Rare Commons">');
+    expect(html).toContain('<title>&lt;script&gt;alert(1)&lt;/script&gt; $&amp; fox — Uncommon on Rare Commons</title>');
     expect(html).toContain('/1280px-Picture_1.jpg');
     expect(html).not.toContain('<script>alert');
   });
@@ -611,10 +613,10 @@ describe('pages', () => {
     loadHouse(world, [houseDay(1)]);
     const app = start();
     const title = async (path: string) => {
-      const html = await (await app.request(`https://rares.test${path}`)).text();
+      const html = await (await app.request(`https://rare-commons.test${path}`)).text();
       return { title: /<title>(.*?)<\/title>/.exec(html)![1], image: /og:image" content="(.*?)"/.exec(html)![1], hidden: html.includes('noindex'), html };
     };
-    expect(await title('/')).toMatchObject({ title: 'Five pictures. We kept one. Guess which.', image: 'https://rares.test/five/2026-06-01.jpg', hidden: false });
+    expect(await title('/')).toMatchObject({ title: 'Five pictures. We kept one. Guess which.', image: 'https://rare-commons.test/five/2026-06-01.jpg', hidden: false });
 
     const dana = browser(app);
     await dana.request('/api/hello');
@@ -623,25 +625,27 @@ describe('pages', () => {
     await dana.request('/api/rounds/today/keep', { body: { card: 104, ms: 9_000 } });
     const { answers } = await dana.json<Round>('/api/rounds/today/guess', { body: { guesses: [['host', 101]] } });
     const link = await title(`/guess/${answers!.link}`);
-    expect(link).toMatchObject({ title: 'Five pictures. Dana &lt;3 kept one. Guess which.', image: 'https://rares.test/five/2026-06-01.jpg', hidden: true });
+    expect(link).toMatchObject({ title: 'Five pictures. Dana &lt;3 kept one. Guess which.', image: 'https://rare-commons.test/five/2026-06-01.jpg', hidden: true });
     expect(link.html).not.toContain('104');
-    expect(await title(`/g/${code}`)).toMatchObject({ title: 'Join Lunch &amp; co on Rares', hidden: true });
+    expect(await title(`/g/${code}`)).toMatchObject({ title: 'Join Lunch &amp; co on Rare Commons', hidden: true });
     expect((await title(`/g/${code}`)).html).toContain('Dana &lt;3 is in.');
     // A link that leads nowhere is still a page.
-    expect(await title('/guess/nonsense')).toMatchObject({ title: 'Rares', image: 'https://rares.test/og.jpg' });
+    expect(await title('/guess/nonsense')).toMatchObject({ title: 'Rare Commons', image: 'https://rare-commons.test/og.jpg' });
   });
   it('do not give away undiscovered cards', async () => {
-    expect(await (await start().request('https://rares.test/card/7')).text()).not.toContain('Picture 7');
+    expect(await (await start().request('https://rare-commons.test/card/7')).text()).not.toContain('Picture 7');
   });
   it('come with a content security policy', async () => {
-    const policy = (await start().request('https://rares.test/')).headers.get('content-security-policy');
+    const policy = (await start().request('https://rare-commons.test/')).headers.get('content-security-policy');
     expect(policy).toContain("default-src 'self'");
     expect(policy).toContain('https://thumb.wikimedia.org');
   });
   it('serve a feed of daily winners', async () => {
-    const response = await start().request('https://rares.test/daily.xml');
+    const response = await start().request('https://rare-commons.test/daily.xml');
     expect(response.headers.get('content-type')).toMatch(/atom/);
-    expect(await response.text()).toContain('<feed xmlns="http://www.w3.org/2005/Atom">');
+    const feed = await response.text();
+    expect(feed).toContain('<feed xmlns="http://www.w3.org/2005/Atom">');
+    expect(feed).toContain('<title>Rare Commons: everyone’s favorite</title>');
   });
 });
 
@@ -699,7 +703,7 @@ describe('Wikimedia sign-in', () => {
     expect(response.headers.get('location')).toBe('/binder#signin-failed');
   });
   it('does not exist unless configured', async () => {
-    const html = await start().request('https://rares.test/auth/wikimedia');
+    const html = await start().request('https://rare-commons.test/auth/wikimedia');
     expect(html.headers.get('location')).toBeNull();
   });
 });

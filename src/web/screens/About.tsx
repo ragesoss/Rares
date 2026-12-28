@@ -105,7 +105,7 @@ export function About({ config }: { config: Config }) {
       </section>
 
       <footer>
-        <p>Every picture belongs to its author and carries its own free license, shown with its story and on the back of its card. Rares is not run by the Wikimedia Foundation.</p>
+        <p>Every picture belongs to its author and carries its own free license, shown with its story and on the back of its card. Rare Commons is not run by the Wikimedia Foundation.</p>
         <p><a href="https://github.com/ragesoss/Rares">Source code</a></p>
       </footer>
     </main>

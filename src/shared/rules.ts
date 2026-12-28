@@ -1,5 +1,5 @@
 /**
- * The rules of Rares. Pure functions only: the server, the browser, the tests and the
+ * The rules of Rare Commons. Pure functions only: the server, the browser, the tests and the
  * simulation all share this file, so there is one definition of how the game works.
  */
 

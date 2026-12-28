@@ -80,7 +80,7 @@ test('what a host has typed isn’t lost', async ({ page, request }, { project }
 
   // And not by going somewhere else right after.
   await about.fill('I paint boats, harbors and gulls.');
-  await page.getByRole('link', { name: 'Rares, home' }).click();
+  await page.getByRole('link', { name: 'Rare Commons, home' }).click();
   await expect(page.locator('.tile')).toHaveCount(5);
   await expect.poll(async () => (await desk()).about).toBe('I paint boats, harbors and gulls.');
 });

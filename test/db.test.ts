@@ -14,7 +14,7 @@ it('never changes a step that databases out there have already taken', () => {
 });
 
 it('brings an old database up to date with everything still in it', () => {
-  const folder = mkdtempSync(join(tmpdir(), 'rares-'));
+  const folder = mkdtempSync(join(tmpdir(), 'rare-commons-'));
   try {
     const path = join(folder, 'old.db');
     const old = new DatabaseSync(path);

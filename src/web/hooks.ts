@@ -79,6 +79,6 @@ export function useNow(every = 20_000): number {
 
 export function useTitle(title: string): void {
   useEffect(() => {
-    document.title = title === 'Rares' ? title : `${title} — Rares`;
+    document.title = title === 'Rare Commons' ? title : `${title} — Rare Commons`;
   }, [title]);
 }

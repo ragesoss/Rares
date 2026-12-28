@@ -118,26 +118,26 @@ describe('the note for the chat', () => {
     house({ guess: 1, kept: 1 }), mind({ guess: 2, kept: 2 }), mind({ id: 'kai', name: 'Kai', guess: 1, kept: 2 }), sam({ guess: 3, chosen: false }), sam({ id: 'priya', name: 'Priya', guess: 'pass', chosen: false }),
   ];
   it('is about the people in that chat, and says who’s missing', () => {
-    expect(note(round(minds), group, 'me')).toBe('Rares No. 14: I read Dana right. 🟩\nStill missing: Sam and Priya');
+    expect(note(round(minds), group, 'me')).toBe('Rare Commons No. 14: I read Dana right. 🟩\nStill missing: Sam and Priya');
     const all = { ...group, people: [...group.people, person('kai', 'Kai')] };
-    expect(note(round(minds), all, 'me')).toBe('Rares No. 14: I read 1 of 2 of you. 🟩🟥\nStill missing: Sam and Priya');
+    expect(note(round(minds), all, 'me')).toBe('Rare Commons No. 14: I read 1 of 2 of you. 🟩🟥\nStill missing: Sam and Priya');
   });
   it('doesn’t name people who haven’t been seen for days', () => {
     const some = { ...group, people: [person('me', 'Alex'), person('dana', 'Dana'), person('sam', 'Sam', false), person('priya', 'Priya', false, true)] };
-    expect(note(round(minds), some, 'me')).toBe('Rares No. 14: I read Dana right. 🟩\nStill missing: Sam');
-    expect(note(round(minds), { ...some, people: some.people.filter((one) => one.id !== 'sam') }, 'me')).toBe('Rares No. 14: I read Dana right. 🟩');
+    expect(note(round(minds), some, 'me')).toBe('Rare Commons No. 14: I read Dana right. 🟩\nStill missing: Sam');
+    expect(note(round(minds), { ...some, people: some.people.filter((one) => one.id !== 'sam') }, 'me')).toBe('Rare Commons No. 14: I read Dana right. 🟩');
   });
   it('starts things off when nobody else has played', () => {
     const early = { ...group, people: group.people.map((one) => ({ ...one, chosen: one.id === 'me' })) };
-    expect(note(round([house({ guess: 1, kept: 1 }), mind({ guess: 2, chosen: false })]), early, 'me')).toBe('Rares No. 14: five pictures, and I kept one. Guess which.\nStill missing: Dana, Sam and Priya');
+    expect(note(round([house({ guess: 1, kept: 1 }), mind({ guess: 2, chosen: false })]), early, 'me')).toBe('Rare Commons No. 14: five pictures, and I kept one. Guess which.\nStill missing: Dana, Sam and Priya');
   });
   it('works without a group, and for a pack', () => {
-    expect(note(round([house({ guess: 1, kept: 2 })]), null, 'me')).toBe('Rares No. 14: The host surprised me. 🟥\nNow guess which one I kept.');
-    expect(note(round([house({ guess: 2, kept: 2 }), mind({ guess: 2, kept: 3 })]), null, 'me')).toBe('Rares No. 14: I read 1 of 2. 🟩🟥\nNow guess which one I kept.');
-    expect(note(round([mind({ guess: 'pass', kept: 2 }), sam({ guess: 2, kept: 2 })], { number: null, day: null }), null, 'me')).toBe('Rares: I read Sam right. ⬜🟩\nNow guess which one I kept.');
+    expect(note(round([house({ guess: 1, kept: 2 })]), null, 'me')).toBe('Rare Commons No. 14: The host surprised me. 🟥\nNow guess which one I kept.');
+    expect(note(round([house({ guess: 2, kept: 2 }), mind({ guess: 2, kept: 3 })]), null, 'me')).toBe('Rare Commons No. 14: I read 1 of 2. 🟩🟥\nNow guess which one I kept.');
+    expect(note(round([mind({ guess: 'pass', kept: 2 }), sam({ guess: 2, kept: 2 })], { number: null, day: null }), null, 'me')).toBe('Rare Commons: I read Sam right. ⬜🟩\nNow guess which one I kept.');
     const told = (one: Mind) => note(round([one]), null, 'me').split('\n')[0];
     expect([told(crowd({ guess: 1, kept: 1 })), told(crowd({ guess: 1, kept: 2 })), told(house({ name: 'Mia', guess: 1, kept: 2 })), told(house({ guess: 1, kept: 1 }))]).toEqual([
-      'Rares No. 14: I knew what most people would keep. 🟩', 'Rares No. 14: I got most people wrong. 🟥', 'Rares No. 14: Mia surprised me. 🟥', 'Rares No. 14: I read the host right. 🟩',
+      'Rare Commons No. 14: I knew what most people would keep. 🟩', 'Rare Commons No. 14: I got most people wrong. 🟥', 'Rare Commons No. 14: Mia surprised me. 🟥', 'Rare Commons No. 14: I read the host right. 🟩',
     ]);
   });
   it('never gives a pick away', () => {

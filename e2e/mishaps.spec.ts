@@ -71,7 +71,7 @@ test.describe('quick fingers', () => {
 test.describe('a closer look', () => {
   test('ends with the back button, and stays on the page', async ({ page }) => {
     await page.goto('/about');
-    await page.getByRole('link', { name: 'Rares, home' }).click();
+    await page.getByRole('link', { name: 'Rare Commons, home' }).click();
     await expect(page.locator('.tile')).toHaveCount(5);
     await tile(page, 2).click();
     await expect(page.getByRole('dialog', { name: 'Picture 2 of 5' })).toBeVisible();
@@ -89,7 +89,7 @@ test.describe('a closer look', () => {
 
   test('stays when it was picked up before the browser was done with the one before', async ({ page }) => {
     await page.goto('/about');
-    await page.getByRole('link', { name: 'Rares, home' }).click();
+    await page.getByRole('link', { name: 'Rare Commons, home' }).click();
     await expect(page.locator('.tile')).toHaveCount(5);
     await tile(page, 2).click();
     await expect(page.getByRole('dialog', { name: 'Picture 2 of 5' })).toBeVisible();
@@ -350,7 +350,7 @@ test('a page that can’t be drawn doesn’t take the others with it', async ({ 
   await page.getByRole('link', { name: 'Friends', exact: true }).locator('visible=true').click();
   await expect(page.getByRole('heading', { name: 'Friends' })).toBeVisible();
   await page.unroute('**/api/rounds/today');
-  await page.getByRole('link', { name: 'Rares, home' }).click();
+  await page.getByRole('link', { name: 'Rare Commons, home' }).click();
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('.tile')).toHaveCount(5);
 });

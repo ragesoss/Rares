@@ -22,7 +22,7 @@ export interface PageMeta {
 }
 
 const HOME: PageMeta = {
-  title: 'Rares',
+  title: 'Rare Commons',
   description: 'One round a day. Keep the picture you like best, then guess what your friends kept.',
   image: null,
   path: '/',
@@ -53,21 +53,21 @@ export function metaFor(ctx: Context, path: string): PageMeta {
     const rest = others.length + (second ? 1 : 0);
     const names = rest === 0 ? first : rest === 1 ? `${first} and ${second}` : `${first}, ${second} and ${rest - 1} more`;
     return {
-      title: `Join ${found.name} on Rares`,
+      title: `Join ${found.name} on Rare Commons`,
       description: `Five pictures a day. Everyone keeps one, and guesses who kept what. ${names} ${rest === 0 ? 'is' : 'are'} in.`,
       image: `/five/${peek(ctx, 'today')?.day?.day ?? ''}.jpg`,
       path,
       unlisted: true,
     };
   }
-  if (/^\/(host|desk)/.test(path)) return { ...HOME, title: 'A day to host on Rares', path, unlisted: true };
+  if (/^\/(host|desk)/.test(path)) return { ...HOME, title: 'A day to host on Rare Commons', path, unlisted: true };
   const card = /^\/card\/(\d+)$/.exec(path);
   if (card) {
     const row = loadCards(ctx, [Number(card[1])])[0];
     if (row && row.tier > 0 && !['pulled', 'daily'].includes(row.state)) {
       const found = toCard(ctx, row);
       return {
-        title: `${found.name} — ${tierName(found.tier)} on Rares`,
+        title: `${found.name} — ${tierName(found.tier)} on Rare Commons`,
         description: `By ${found.author}. ${credit(found)}`,
         image: imageUrl({ ...found, thumb: found.thumb }, 1280),
         path,
@@ -77,7 +77,7 @@ export function metaFor(ctx: Context, path: string): PageMeta {
   const player = /^\/p\/(\w+)$/.exec(path);
   if (player) {
     const row = playerAt(ctx, player[1]!);
-    if (row) return { ...HOME, title: `${row.name} on Rares`, description: 'A binder of pictures worth keeping, dug out of Wikimedia Commons.', path };
+    if (row) return { ...HOME, title: `${row.name} on Rare Commons`, description: 'A binder of pictures worth keeping, dug out of Wikimedia Commons.', path };
   }
   return { ...HOME, path };
 }
@@ -90,7 +90,7 @@ export function renderShell(shell: string, meta: PageMeta, origin: string): stri
     ...(meta.unlisted ? ['<meta name="robots" content="noindex">'] : []),
     `<meta name="description" content="${escapeHtml(meta.description)}">`,
     `<link rel="canonical" href="${escapeHtml(origin + meta.path)}">`,
-    `<meta property="og:site_name" content="Rares">`,
+    `<meta property="og:site_name" content="Rare Commons">`,
     `<meta property="og:type" content="website">`,
     `<meta property="og:title" content="${escapeHtml(meta.title)}">`,
     `<meta property="og:description" content="${escapeHtml(meta.description)}">`,
@@ -123,7 +123,7 @@ export function dailyFeed(ctx: Context, origin: string): string {
   return `<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <id>${origin}/daily.xml</id>
-  <title>Rares: everyone’s favorite</title>
+  <title>Rare Commons: everyone’s favorite</title>
   <subtitle>One picture a day: the one of Today’s five that most people kept.</subtitle>
   <link rel="self" href="${origin}/daily.xml"/>
   <link href="${origin}/"/>

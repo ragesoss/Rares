@@ -367,7 +367,7 @@ test('pictures come back with the connection, and the pack is still there', asyn
   await page.route(pictures, (route) => route.abort());
   await page.route('**/api/reports', (route) => route.abort());
   await openPack(page);
-  await expect(page.getByText('Can’t reach Rares')).toBeVisible();
+  await expect(page.getByText('Can’t reach Rare Commons')).toBeVisible();
   await expect(page.locator('.picture[data-failed]')).toHaveCount(2);
 
   await page.unroute(pictures);
@@ -416,7 +416,7 @@ test('a report that doesn’t go through says so in front of the dialog', async 
   await dialog.getByRole('radio', { name: 'Picture 1' }).check({ force: true });
   await page.route('**/api/reports', (route) => route.abort());
   await dialog.getByRole('button', { name: /upsetting/ }).click();
-  await expect(dialog.getByRole('status')).toHaveText('Can’t reach Rares. Check your connection and try again.');
+  await expect(dialog.getByRole('status')).toHaveText('Can’t reach Rare Commons. Check your connection and try again.');
 });
 
 test('a reported picture goes away and the player gets another pack', async ({ page, request }) => {

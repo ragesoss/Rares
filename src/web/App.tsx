@@ -252,7 +252,7 @@ function Header({ path }: { path: string }) {
   const { sound } = usePrefs();
   return (
     <header className="top">
-      <Link to="/" className="wordmark" aria-label="Rares, home">Rares</Link>
+      <Link to="/" className="wordmark" aria-label="Rare Commons, home">Rare Commons</Link>
       <nav aria-label="Main, wide">
         {TABS.map((tab) => <Link key={tab.path} to={tab.path} aria-current={isCurrent(path, tab.path, tab.also) ? 'page' : undefined}>{tab.name}</Link>)}
       </nav>

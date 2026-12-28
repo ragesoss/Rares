@@ -1,6 +1,6 @@
 {
-  "name": "Rares",
-  "short_name": "Rares",
+  "name": "Rare Commons",
+  "short_name": "Rare Commons",
   "description": "Five pictures a day. Keep one, and guess which ones your friends kept.",
   "start_url": "/",
   "display": "standalone",

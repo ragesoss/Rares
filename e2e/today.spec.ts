@@ -124,7 +124,7 @@ test('a lost connection loses nothing', async ({ page }) => {
   await page.route('**/keep', (route) => route.abort());
   await tile(page, 1).click();
   await page.getByRole('button', { name: 'Keep this one' }).click();
-  await expect(page.getByText('Can’t reach Rares')).toBeVisible();
+  await expect(page.getByText('Can’t reach Rare Commons')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Five pictures. We kept one. Guess which.' })).toBeVisible();
   await page.unroute('**/keep');
   await keep(page, 1);
@@ -132,7 +132,7 @@ test('a lost connection loses nothing', async ({ page }) => {
   await page.route('**/guess', (route) => route.abort());
   await say(page, 'Which one did we keep?', 2);
   await showMe(page);
-  await expect(page.getByText('Can’t reach Rares')).toBeVisible();
+  await expect(page.getByText('Can’t reach Rare Commons')).toBeVisible();
   // Not even going somewhere else in between.
   await page.getByRole('link', { name: 'About' }).click();
   await page.goBack();

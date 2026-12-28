@@ -15,7 +15,7 @@ async function startGroup(page: Page): Promise<string> {
   const message = handedOver(page);
   await button(page, 'Send the link').click();
   const [, words, link] = /^(.+)\n(\S+)$/.exec(await message)!;
-  expect(words).toBe('Thursday crew on Rares: five pictures a day. Everybody keeps one, and guesses who kept what. Are you in?');
+  expect(words).toBe('Thursday crew on Rare Commons: five pictures a day. Everybody keeps one, and guesses who kept what. Are you in?');
   return link!;
 }
 
@@ -43,7 +43,7 @@ test('a group plays a day', async ({ page: ann, browser }) => {
   await expect(ben.getByText(/^We kept number 2\. (\d+% of players got that one\. )?Ann hasn’t kept one yet\.$/)).toBeVisible();
   const first = handedOver(ben);
   await button(ben, 'Tell the group').click();
-  expect(await first).toBe(`Rares No. 1: five pictures, and I kept one. Guess which.\nStill missing: Ann\n${link}`);
+  expect(await first).toBe(`Rare Commons No. 1: five pictures, and I kept one. Guess which.\nStill missing: Ann\n${link}`);
 
   await ann.goto('/');
   await expect(ann.getByText('Ben kept theirs.')).toBeVisible();
@@ -58,7 +58,7 @@ test('a group plays a day', async ({ page: ann, browser }) => {
   await expect(row.getByRole('img', { name: 'Right' })).toHaveCount(2);
   const second = handedOver(ann);
   await button(ann, 'Tell the group').click();
-  expect(await second).toBe(`Rares No. 1: I read Ben right. 🟩\n${link}`);
+  expect(await second).toBe(`Rare Commons No. 1: I read Ben right. 🟩\n${link}`);
 
   // Ben finds out by looking again.
   await ben.reload();
@@ -170,7 +170,7 @@ test('nobody is waited for forever, but they can be asked back', async ({ page: 
   await expect(button(ann, /^Nudge/)).toBeHidden();
   const message = handedOver(ann);
   await button(ann, 'Ask Ben back').click();
-  expect(await message).toBe(`Rares No. 1: Ben, we miss you.\n${link}`);
+  expect(await message).toBe(`Rare Commons No. 1: Ben, we miss you.\n${link}`);
 });
 
 test('whoever made a group looks after it', async ({ page: ann, browser }) => {

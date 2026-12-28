@@ -282,10 +282,10 @@ describe('restocking', () => {
       agents.push(new Headers(init.headers).get('user-agent'));
       return Response.json({ query: { pages: [] } });
     }) as unknown as typeof fetch;
-    await fetchBatch('x', { userAgent: 'Rares/test', fetch: spy });
-    await fetchBatch('x', { userAgent: 'Rares/test', fetch: spy });
+    await fetchBatch('x', { userAgent: 'RareCommons/test', fetch: spy });
+    await fetchBatch('x', { userAgent: 'RareCommons/test', fetch: spy });
     expect(new Set(urls).size).toBe(2);
-    expect(agents).toEqual(['Rares/test', 'Rares/test']);
+    expect(agents).toEqual(['RareCommons/test', 'RareCommons/test']);
     await expect(
       fetchBatch('x', { userAgent: 'test', fetch: answer({}, { status: 429, headers: { 'retry-after': '42' } }) }),
     ).rejects.toMatchObject({ retryAfter: 42 } satisfies Partial<CommonsBusy>);

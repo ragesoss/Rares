@@ -19,10 +19,10 @@ import { peek } from './rounds.ts';
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 /** Wikimedia wants to know who is asking and how to reach them. Only the operator can tell. */
-export const USER_AGENT = process.env.WIKIMEDIA_USER_AGENT ?? 'Rares/1.0';
+export const USER_AGENT = process.env.WIKIMEDIA_USER_AGENT ?? 'RareCommons/1.0';
 export function checkUserAgent(): void {
   if (process.env.WIKIMEDIA_USER_AGENT) return;
-  console.warn('Set WIKIMEDIA_USER_AGENT to a name with contact details, such as "Rares/1.0 (https://your.site; you@your.site)". Without one Wikimedia hands out no pictures, so links to the game can’t show the day’s five, and searches may be cut off.');
+  console.warn('Set WIKIMEDIA_USER_AGENT to a name with contact details, such as "RareCommons/1.0 (https://your.site; you@your.site)". Without one Wikimedia hands out no pictures, so links to the game can’t show the day’s five, and searches may be cut off.');
 }
 
 /** An email address or a page, as something to put behind a link. */
@@ -101,7 +101,7 @@ export function openSite(ctx: Context, onClose: () => void, extras: Pick<AppOpti
   site.route('/', app);
 
   const port = Number(env.PORT) || 8787;
-  const server = serve({ fetch: site.fetch, port, hostname: env.HOST ?? '0.0.0.0' }, () => console.log(`Rares is open at http://localhost:${port}`));
+  const server = serve({ fetch: site.fetch, port, hostname: env.HOST ?? '0.0.0.0' }, () => console.log(`Rare Commons is open at http://localhost:${port}`));
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
       server.close(() => {

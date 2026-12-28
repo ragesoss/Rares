@@ -93,7 +93,7 @@ export function RoundScreen({ id, me, config }: { id: string; me: Me; config: Co
     };
   }, [round, load, waiting]);
 
-  useTitle(round && round.number !== null && !front ? `No. ${count(round.number)}` : round?.from ? `${round.from.name} kept one` : 'Rares');
+  useTitle(round && round.number !== null && !front ? `No. ${count(round.number)}` : round?.from ? `${round.from.name} kept one` : 'Rare Commons');
 
   if (!round) return <main className="page">{problem ? <Problem message={problem} onRetry={() => void load()} /> : <Waiting label="Dealing" />}</main>;
   // A new day is a new round, with nothing left over from the one before.

@@ -155,7 +155,7 @@ const SQUARE = { right: '🟩', wrong: '🟥', unsaid: '⬜' } as const;
  * what anybody kept. Without a group it's about whoever hosted.
  */
 export function note(round: Round, group: GroupSummary | null, me: string): string {
-  const title = round.number === null ? 'Rares' : `Rares No. ${count(round.number)}`;
+  const title = round.number === null ? 'Rare Commons' : `Rare Commons No. ${count(round.number)}`;
   const people = new Set(group?.people.map((person) => person.id));
   const about = round.minds.filter((mind) => (group ? people.has(mind.id) : true));
   const known = about.filter((mind) => verdictOn(mind) !== 'waiting' && mind.guess !== null);

@@ -113,6 +113,26 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
+test('the game name fits beside the navigation', async ({ page }) => {
+  await page.goto('/');
+  const home = page.getByRole('link', { name: 'Rare Commons, home' });
+  await expect(home).toHaveText('Rare Commons');
+  await expect(page).toHaveTitle('Rare Commons');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 390, 800, 1024]) {
+    await page.setViewportSize({ width, height: 800 });
+    const lines = await home.evaluate((link) => {
+      const range = document.createRange();
+      range.selectNodeContents(link);
+      return range.getClientRects().length;
+    });
+    expect(lines, `game name at ${width}px`).toBe(1);
+    await expect(page.getByRole('button', { name: 'Sound' })).toBeInViewport({ ratio: 1 });
+  }
+  await page.getByRole('link', { name: 'About', exact: true }).click();
+  await expect(page).toHaveTitle('About — Rare Commons');
+});
+
 test('a small phone is big enough', async ({ page }) => {
   test.slow();
   await page.setViewportSize({ width: 320, height: 568 });

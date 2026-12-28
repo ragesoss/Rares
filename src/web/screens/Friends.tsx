@@ -147,8 +147,8 @@ function Inside({ group, me, config, onChange }: { group: Group; me: Me; config:
   const url = config.shareUrl && `${config.shareUrl}/g/${group.code}`;
   const played = group.people.find((person) => person.id === me.id)?.chosen ?? me.playedToday;
 
-  const invite = () => send(`${group.name} on Rares: five pictures a day. Everybody keeps one, and guesses who kept what. Are you in?`, url);
-  const call = (people: typeof others, what: string) => () => void send(`Rares${group.number ? ` No. ${count(group.number)}` : ''}: ${list(people.map((person) => person.name), 6)}, ${what}.`, url);
+  const invite = () => send(`${group.name} on Rare Commons: five pictures a day. Everybody keeps one, and guesses who kept what. Are you in?`, url);
+  const call = (people: typeof others, what: string) => () => void send(`Rare Commons${group.number ? ` No. ${count(group.number)}` : ''}: ${list(people.map((person) => person.name), 6)}, ${what}.`, url);
   const scores = group[span].filter((reader) => reader.of > 0);
 
   return (

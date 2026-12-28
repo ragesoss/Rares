@@ -38,7 +38,7 @@ async function call<T>(method: string, path: string, body?: unknown, headers: Re
     refusal = new ApiError(response.status, error, message);
   } catch {
     // No answer, or one that broke off halfway.
-    throw new ApiError(0, 'offline', 'Can’t reach Rares. Check your connection and try again.');
+    throw new ApiError(0, 'offline', 'Can’t reach Rare Commons. Check your connection and try again.');
   }
   throw refusal;
 }

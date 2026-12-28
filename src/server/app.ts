@@ -32,7 +32,7 @@ export interface Sessions {
 export interface AppOptions {
   ctx: Context;
   /**
-   * The address people use, e.g. https://rares.example. Worked out from each request when absent.
+   * The address people use, e.g. https://rare-commons.example. Worked out from each request when absent.
    * Null for a copy that lives inside one browser, which hides everything that needs a link.
    */
   publicUrl?: string | null;
@@ -358,7 +358,7 @@ export function createApp(options: AppOptions): Hono {
     if (!body) return c.notFound();
     return c.body(body, 200, {
       'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="rares-${name}.csv"`,
+      'Content-Disposition': `attachment; filename="rare-commons-${name}.csv"`,
       'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'public, max-age=600',
     });
