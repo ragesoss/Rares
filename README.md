@@ -46,6 +46,8 @@ To see it with other people around, run `npm run demo` after building. Everybody
 
 Rare Commons is one small Node process and one SQLite file, so any machine with a real disk will do.
 
+For Wikimedia Cloud VPS, load [setup.sh](deploy/setup.sh) into Horizon’s **Customization Script** field when launching a new Debian instance. The [Cloud VPS guide](docs/cloud-vps.md) covers instance storage, backups and the public web proxy.
+
 ```sh
 docker build -t rare-commons .
 docker run -p 8787:8787 -v rares:/data \
