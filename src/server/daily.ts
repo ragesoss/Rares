@@ -1,7 +1,6 @@
 /**
- * Today's five: one picture of each kind, the same five for everyone. Usually somebody hosts, which
- * means they picked the pictures, kept one of them, and have something to say about each. This file
- * opens days, closes them and crowns their favourites. Playing them happens in rounds.ts.
+ * Today's five are the same for everyone. Players guess the community favourite unless a guest hosts.
+ * This file opens days, closes them and crowns their favourites. Playing them happens in rounds.ts.
  */
 import { DAILY_WIN_POINTS, MIN_DAILY_PLAYS, PACK_SIZE, REACTIONS, type Reaction, TIER, addDays, dayOf, dayStart } from '../shared/rules.ts';
 import type { CrownedDay, Host } from '../shared/types.ts';

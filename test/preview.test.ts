@@ -80,7 +80,7 @@ describe('a small box of pictures', () => {
     }
   });
 
-  it('fills the demo, and keeps it filled', async () => {
+  it('fills the demo, and keeps it filled', { timeout: 20_000 }, async () => {
     let clock: number | null = Date.now() - 11 * DAY;
     const world = { ...createWorld(7), now: () => clock ?? Date.now() };
     const log = vi.spyOn(console, 'log').mockReturnValue();

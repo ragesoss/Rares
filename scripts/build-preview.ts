@@ -12,26 +12,20 @@ import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 import { CROWD_SIZE, type PreviewCard, dump, passTime, tastes } from '../src/preview/world.ts';
 import type { Context } from '../src/server/context.ts';
+import type { NewCard } from '../src/server/commons.ts';
 import { createCrowd, gaussian, seeded } from '../src/server/crowd.ts';
 import { openDatabase } from '../src/server/db-node.ts';
-import { type HouseFive, loadHouse } from '../src/server/hosts.ts';
 import { ROOT, USER_AGENT, readLines } from '../src/server/site.ts';
 import { addCards } from '../src/server/cards.ts';
 import { dayOf, dayStart, imageUrl } from '../src/shared/rules.ts';
 
-/** How many days have gone by, and which of the house's were the last of them. */
 const DAYS = 8;
-const BEHIND = [2, 6, 9, 12];
-/** The house's days for today and right after. From then on, the crowd takes over. */
-const AHEAD = [1, 3, 4];
 
 const { values } = parseArgs({ options: { pictures: { type: 'string', default: `${ROOT}data/pictures` }, out: { type: 'string', default: `${ROOT}dist-preview` } } });
-const house = readLines<HouseFive>('house.ndjson').filter((five) => [...BEHIND, ...AHEAD].includes(five.number));
-const cards: PreviewCard[] = [
-  ...readLines<PreviewCard>('preview.ndjson'),
-  // Nobody knows yet how much people will like these, so it's anybody's guess.
-  ...house.flatMap((five) => five.cards).map((card) => ({ ...card, appeal: gaussian(seeded(card.id)) * 0.6, suit: card.kind, launch: 0 })),
-];
+// Give simulated players a repeatable preference without assigning an editorial rating to any file.
+const cards = readLines<NewCard>('preview.ndjson').map((card): PreviewCard => ({
+  ...card, appeal: gaussian(seeded(card.id)), suit: null,
+}));
 const pictureOf = (card: PreviewCard) => `${values.pictures}/${card.id}.jpg`;
 
 mkdirSync(values.pictures, { recursive: true });
@@ -52,11 +46,9 @@ const DAY = 86_400_000;
 const today = dayOf(Date.now());
 let clock = dayStart(today) - DAYS * DAY + 10 * 3_600_000;
 const ctx: Context = { db: openDatabase(':memory:'), now: () => clock, random: seeded(11), demo: true };
-addCards(ctx, cards.filter((card) => !house.some((five) => five.cards.some((other) => other.id === card.id))));
+addCards(ctx, cards);
 const crowd = createCrowd(ctx, CROWD_SIZE, tastes(cards));
 while (dayOf(clock) < today) {
-  const left = (dayStart(today) - dayStart(dayOf(clock))) / DAY;
-  if (left === BEHIND.length) loadHouse(ctx, house.filter((five) => BEHIND.includes(five.number)));
   crowd.playToday(0.8);
   for (let pack = 0; pack < 24; pack++) {
     passTime(ctx, crowd, 1);
@@ -65,7 +57,6 @@ while (dayOf(clock) < today) {
   clock = dayStart(dayOf(clock)) + DAY + 10 * 3_600_000;
 }
 clock = dayStart(today) + 1_000;
-loadHouse(ctx, house.filter((five) => AHEAD.includes(five.number)));
 crowd.playToday(0.6);
 
 await build({

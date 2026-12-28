@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
-import type { HouseFive } from '../src/server/hosts.ts';
+import type { NewCard } from '../src/server/commons.ts';
 import { DISC, POSTER, drawPoster } from '../src/server/poster.ts';
 import { ROOT, USER_AGENT, readLines } from '../src/server/site.ts';
 import { imageUrl } from '../src/shared/rules.ts';
@@ -34,10 +34,11 @@ const art = await page.screenshot({ type: 'jpeg', quality: 96 });
 await browser.close();
 writeFileSync(`${ROOT}data/poster.jpg`, art);
 
-// The house's first five stand for all of them.
-const [first] = readLines<HouseFive>('house.ndjson');
+// Use five evenly spaced files from the Commons starter set for the fallback poster.
+const starter = readLines<NewCard>('starter.ndjson');
 const files: Uint8Array[] = [];
-for (const card of first!.cards) {
+for (let index = 0; index < 5; index++) {
+  const card = starter[Math.floor(index * starter.length / 5)]!;
   const near = `${ROOT}data/pictures/${card.id}.jpg`;
   if (existsSync(near)) {
     files.push(readFileSync(near));

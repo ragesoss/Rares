@@ -10,7 +10,6 @@ import { type AppOptions, createApp } from './app.ts';
 import { type NewCard, fetchFile, isGone, toNewCard } from './commons.ts';
 import type { Context } from './context.ts';
 import { PACK_SIZE } from '../shared/rules.ts';
-import { type HouseFive, loadHouse } from './hosts.ts';
 import { networkOf } from './limits.ts';
 import { addCards } from './cards.ts';
 import { createPoster } from './poster.ts';
@@ -37,10 +36,9 @@ export function contactLink(contact: string | undefined): string | undefined {
 export const readLines = <T>(file: string): T[] =>
   existsSync(`${ROOT}data/${file}`) ? readFileSync(`${ROOT}data/${file}`, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as T) : [];
 
-/** A fresh checkout has something to play before Commons has been asked for anything, and some days of its own to begin with. */
+/** A fresh checkout has something to play before Commons has been asked for anything. */
 export function loadPictures(ctx: Context): void {
   const empty = !ctx.db.get('SELECT 1 FROM cards LIMIT 1');
-  loadHouse(ctx, readLines<HouseFive>('house.ndjson'));
   if (empty) console.log(`Loaded ${addCards(ctx, readLines<NewCard>('starter.ndjson'))} cards from the starter set`);
 }
 

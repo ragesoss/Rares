@@ -56,8 +56,7 @@ export function Answers({ round, answers, letters, me, config, asking, onAsk, on
 
 /** Whose choice these were. On a day nobody hosts it was everybody's, and there's nobody to thank. */
 function Chooser({ host }: { host: Host }) {
-  if (host.kind === 'crowd') return null;
-  if (host.kind === 'house') return <p className="fine">Picked, and written about, by the AI that helped build this game. <Link to="/about#hosts">More on that</Link></p>;
+  if (host.kind !== 'guest') return null;
   return (
     <p className="by-host">
       <Disc who={{ id: 'host', name: host.name, colour: 0, kind: 'host' }} size={46} />

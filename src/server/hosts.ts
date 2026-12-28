@@ -71,7 +71,7 @@ export const freeUp = (ctx: Context, today: string): void =>
        WHERE fives.opened IS NULL AND (fives.house IS NOT NULL OR fives.day >= ?))`, today,
   );
 
-/** A five from the house, as it comes in data/house.ndjson. */
+/** An explicitly supplied reserve five. */
 export interface HouseFive {
   number: number;
   hint: string;

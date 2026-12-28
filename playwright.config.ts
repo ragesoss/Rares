@@ -6,8 +6,7 @@ const DEMO_PORT = 8898;
 const shared = { RESTOCK: 'off', ADMIN_TOKEN: 'e2e', TRUST_PROXY: '1' };
 
 /**
- * Runs the built game twice: as a server on its first day, and as a demo that has some days behind it and a
- * few simulated players, for everything that takes a past. No network needed.
+ * Test a fresh game, a predictable hosted round and a demo with simulated players.
  */
 export default defineConfig({
   testDir: 'e2e',
@@ -22,9 +21,14 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'npm run -s build && npm run -s start',
+      command: 'npm run -s build && node --disable-warning=ExperimentalWarning e2e/hosted.ts',
       url: `http://localhost:${PORT}/healthz`,
       env: { ...shared, PORT: String(PORT), DATABASE_PATH: ':memory:' },
+    },
+    {
+      command: 'npm run -s start',
+      url: 'http://localhost:8897/healthz',
+      env: { ...shared, PORT: '8897', DATABASE_PATH: ':memory:' },
     },
     {
       command: 'npm run -s demo -- --players=30 --days=6',

@@ -73,6 +73,7 @@ function Preparing({ token, desk, config }: { token: string; desk: HostDesk; con
       <header>
         <h1>{longDay(desk.day)} is your day</h1>
         <p>Everybody who plays that day gets five pictures from you. They keep one, guess which one you kept, and then read what you have to say about them.</p>
+        <p>Write your own hints, stories and picture descriptions. Please leave out AI-generated text.</p>
       </header>
 
       <p className="host-state" role="status" data-ready={missing.length === 0 || undefined}>

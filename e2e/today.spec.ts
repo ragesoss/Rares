@@ -1,6 +1,16 @@
 import { DEMO, expect, handedOver, keep, say, sayAnything, showMe, somebody, test, tile, toast } from './play.ts';
 
-// The server is on its first day, and that one is from the house: a unicorn is number 2, and number 2 is what the house kept.
+test('a fresh install opens with a community vote and links to Commons', async ({ page }) => {
+  await page.goto('http://localhost:8897/');
+  await expect(page.getByRole('heading', { name: 'Five pictures. One wins the day. Guess which.' })).toBeVisible();
+  await keep(page, 1);
+  await say(page, 'Which one will most people keep?', 2);
+  await showMe(page);
+  await expect(page.getByRole('heading', { name: 'Now we wait' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'See it on Commons' })).toHaveCount(5);
+});
+
+// The test host in hosted.ts kept picture 2.
 
 test('a newcomer keeps one, guesses ours and reads the stories', async ({ page }) => {
   await page.goto('/');
@@ -8,7 +18,7 @@ test('a newcomer keeps one, guesses ours and reads the stories', async ({ page }
   await expect(page.getByText('No. 1. First, keep the one you like best.')).toBeVisible();
   await keep(page, 5);
 
-  await expect(page.getByText('“We have a soft spot for animals.”')).toBeVisible();
+  await expect(page.getByText('“Hint 1”')).toBeVisible();
   await say(page, 'Which one did we keep?', 3);
   await expect(page.getByRole('heading', { name: 'That’s everybody. Sure?' })).toBeVisible();
   // Not sure after all.
@@ -19,9 +29,9 @@ test('a newcomer keeps one, guesses ours and reads the stories', async ({ page }
   await expect(page.getByRole('heading', { name: 'You read us like a book' })).toBeVisible();
   await expect(page.getByText('We kept number 2.')).toBeVisible();
   const story = page.locator('#story-2');
-  await expect(story.getByRole('heading', { name: 'How to catch a unicorn' })).toBeVisible();
+  await expect(story.getByRole('heading', { name: 'Picture 102' })).toBeVisible();
   await expect(story.getByRole('list', { name: 'Kept by' })).toHaveText('RWe did');
-  await expect(story.getByRole('link', { name: 'Read more at metmuseum.org' })).toHaveAttribute('href', /^https:\/\/www\.metmuseum\.org\//);
+  await expect(story.getByRole('link', { name: 'Read more at example.org' })).toHaveAttribute('href', /^https:\/\/www\.example\.org\//);
   await expect(story.getByRole('link', { name: 'See it on Commons' })).toHaveAttribute('href', /^https:\/\/commons\.wikimedia\.org\//);
 
   // Kept is kept.
@@ -38,7 +48,7 @@ test('nothing gives the answer away before the guess', async ({ page }) => {
   const before = await (await asked).json();
   for (const card of before.cards) expect(Object.keys(card).sort()).toEqual(['alt', 'height', 'id', 'original', 'thumb', 'width']);
   expect(before).toMatchObject({ mine: null, minds: [], answers: null });
-  expect(JSON.stringify(before.host)).not.toMatch(/soft spot|\d{5}/);
+  expect(JSON.stringify(before.host)).not.toMatch(/Hint 1|\d{5}/);
 
   const kept = page.waitForResponse('**/keep');
   await keep(page, 1);
@@ -79,7 +89,7 @@ test('it can be played from the keyboard alone', async ({ page }) => {
   await expect(page.locator(':focus')).toHaveAccessibleName('Show me');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'You read us like a book' })).toBeVisible();
-  expect((await (await page.request.get('/api/rounds/today')).json()).mine).toBe(47231909);
+  expect((await (await page.request.get('/api/rounds/today')).json()).mine).toBe(105);
   await page.keyboard.press('Tab');
   await expect(page.locator(':focus')).toHaveAccessibleName(/^Picture 1/);
 });
@@ -115,7 +125,7 @@ test('two tabs can’t keep two', async ({ page, context }) => {
   await page.getByRole('button', { name: 'Keep this one' }).click();
   await expect(page.getByText('You’ve already kept one of these.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Which one did we keep?' })).toBeVisible();
-  expect((await (await page.request.get('/api/rounds/today')).json()).mine).toBe(151148767);
+  expect((await (await page.request.get('/api/rounds/today')).json()).mine).toBe(101);
 });
 
 test('a lost connection loses nothing', async ({ page }) => {
@@ -203,7 +213,7 @@ test('a report goes in without spoiling anybody’s day', async ({ page }) => {
   await expect(dialog.getByText('after a few reports if somebody picked it for Today’s five')).toBeVisible();
   await dialog.getByRole('button', { name: /upsetting/ }).click();
   await expect(toast(page, 'Thanks. Someone will check it.')).toBeVisible();
-  expect(sent).toMatchObject({ card: 136604405, reason: 'sensitive' });
+  expect(sent).toMatchObject({ card: 103, reason: 'sensitive' });
   await expect(page.locator('.tile')).toHaveCount(5);
 });
 

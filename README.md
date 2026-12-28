@@ -4,13 +4,13 @@
 
 Every day there are five new pictures, the same for everybody. You keep one. Then you guess which ones your friends kept, and they guess yours.
 
-There's always a beautiful one, a strange one, a funny one, a moving one and a fascinating one, so people disagree. You choose blind: no titles, no likes, and no peeking at what anybody else kept. Afterwards you find out who kept what, and what you were all looking at.
+You choose without seeing titles, likes or what anybody else kept. Afterwards you find out who kept what, and what you were all looking at.
 
 The pictures come from Wikimedia Commons, which holds more than 150 million free files. Hardly anyone has looked at most of them. Every choice becomes open data, so playing helps to find the good ones.
 
 ## How it works
 
-**Every day has somebody to guess.** A host chooses the five, keeps one, and tells the stories afterwards. Some days that's a guest with a day of their own. On other days it's the house. When the house has run out of days, the pictures come from the players' own finds, and you guess which one most people will keep.
+**Every day has somebody to guess.** Most days you guess which picture the most people will keep. The game gives priority to pictures that players have kept in packs and fills any gaps from Commons. When a guest hosts, you guess which picture they kept.
 
 **Groups don't need accounts.** You start one, send its link to a chat, and whoever opens it can join, up to twenty people. After your guesses the game writes a note for the chat that says who is still missing and gives nothing away. After three days without a sign of somebody, nobody waits for them until they're back. It also keeps track of who reads whom best.
 
@@ -85,15 +85,15 @@ Days turn at 08:00 UTC, when most of the Americas are asleep and Europe is havin
 
 **Do people come back?** The desk starts with the two numbers that say whether this works: how many groups still play in their second week, and how many groups were started by somebody who came from another one. A group counts as still playing when at least two of its people play on the same day, on at least two days of that week.
 
-**Hosts.** Give somebody a day, and the desk makes a private link for them. Behind it they choose five pictures from a shelf, or bring their own from Commons, write a few lines about each, and keep one. If they don't finish in time, the house steps in, so nobody can leave a day empty.
+**Hosts.** Give somebody a day, and the desk makes a private link for them. Behind it they choose five pictures from a shelf, or bring their own from Commons, write a few lines about each, and keep one. If they don't finish in time, the day opens with a community vote.
 
 **Reported pictures.** A report takes a picture out of play until you put it back or remove it for good. Pictures that somebody chose for Today's five stay until a few people have reported them. Otherwise one person could spoil the day for everybody.
 
-### The house's days
+### Where the words come from
 
-The two weeks in [`data/house.ndjson`](data/house.ndjson) were chosen, and their stories written, by the AI that helped build this game. The About page says so. Every story comes with a link for reading more and checking it. The AI worked from web searches and couldn't open most of those pages itself, so go through the stories once before you invite people. Corrections are very welcome.
+The starter set and new cards use Wikimedia Commons file metadata. The game cleans up filenames, strips markup and shortens long descriptions. Each card links to the original file page. Guest hosts write their own hints, stories and accessibility descriptions. Ask hosts to leave out AI-generated text and review their contributions before publication.
 
-They are used in order, on days that no guest has taken. To write your own, change the file and restart. Days that have been played stay as they were.
+No language model is involved in selecting pictures, writing descriptions, restocking, running rounds or scoring. A fresh install starts with a community vote. On upgrade, the game removes the original bundled rounds and their writing, keeps existing player choices and preserves the answers to guesses people already made.
 
 ## The data
 
@@ -138,7 +138,7 @@ npm run preview:build   # a copy that runs in a browser tab, with no server
 | `src/server` | Days, guesses, groups, packs, scoring, Commons, the API |
 | `src/web` | The game itself, in React |
 | `src/preview` | The same server running inside the browser |
-| `data` | The house's days and the cards a new copy starts with |
+| `data` | Commons cards for a new game and the offline preview |
 | `scripts` | The commands above |
 
 If you change how cards climb, run `npm run simulate` before and after. It gives every card a hidden "true" appeal and reports how good the cards in each tier really are.

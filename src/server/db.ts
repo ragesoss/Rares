@@ -3,6 +3,7 @@
  * runs on Node's built-in SQLite in production and on SQLite-in-WebAssembly in the preview.
  */
 import type { Outcome } from '../shared/types.ts';
+import commonsUpgrade from './commons-upgrade.json' with { type: 'json' };
 
 export type SqlValue = string | number | bigint | null;
 
@@ -330,6 +331,36 @@ export const MIGRATIONS: readonly string[] = [
   DROP INDEX packs_date;
   CREATE INDEX packs_date ON packs((played_at - 28800000) / 86400000, id) WHERE day IS NULL;
   `,
+  `
+  -- Retire the original bundled rounds, including copies in saved previews.
+  -- Match the five file IDs as well as the number so operator replacements and guests survive.
+  -- commons-upgrade.json is the Commons imageinfo snapshot from 2026-12-28,
+  -- parsed by toNewCard and grouped by the old round numbers. No API access at startup.
+  CREATE TEMP TABLE bundled (number INTEGER PRIMARY KEY, files TEXT);
+  INSERT INTO bundled SELECT key + 1, value FROM json_each('${JSON.stringify(commonsUpgrade).replaceAll("'", "''")}');
+  DELETE FROM bundled WHERE NOT EXISTS (
+    SELECT 1 FROM fives WHERE house = bundled.number
+      AND (SELECT json_group_array(json_extract(value, '$.id')) FROM json_each(fives.cards))
+        = (SELECT json_group_array(json_extract(value, '$.id')) FROM json_each(bundled.files))
+  );
+
+  -- Save the answer only for guesses already made. New players guess the vote,
+  -- and the former pick has no influence on ties, votes or future rounds.
+  ALTER TABLE guesses ADD COLUMN previous_pick INTEGER;
+  UPDATE guesses SET previous_pick = (SELECT kept_id FROM dailies WHERE day = guesses.round)
+    WHERE about = 'host' AND round IN (SELECT opened FROM fives JOIN bundled ON house = number);
+
+  UPDATE dailies SET host = NULL, notes = '{}', kept_id = NULL
+    WHERE day IN (SELECT opened FROM fives JOIN bundled ON house = number);
+
+  -- Replace edited titles, descriptions, dates and credits wherever the cards appear.
+  UPDATE cards SET name = json_extract(file.value, '$.name'), description = json_extract(file.value, '$.description'),
+    author = json_extract(file.value, '$.author'), made = json_extract(file.value, '$.made'),
+    launch = CASE WHEN launch > 0 THEN 0 ELSE launch END
+    FROM bundled, json_each(bundled.files) file WHERE cards.id = json_extract(file.value, '$.id');
+  DELETE FROM fives WHERE house IN (SELECT number FROM bundled);
+  DROP TABLE bundled;
+  `,
 ];
 
 export function migrate(db: Db): void {
@@ -455,5 +486,6 @@ export interface GuessRow {
   about: string;
   card_id: number | null;
   told: number;
+  previous_pick: number | null;
   at: number;
 }

@@ -7,8 +7,6 @@ import { Link } from '../components/Bits.tsx';
 import { count } from '../format.ts';
 import { useLoad, useTitle } from '../hooks.ts';
 
-const ISSUES = 'https://github.com/ragesoss/Rares/issues';
-
 export function About({ config }: { config: Config }) {
   useTitle('About');
   const { data: stats } = useLoad(() => api.stats(), []);
@@ -23,7 +21,7 @@ export function About({ config }: { config: Config }) {
 
       <section>
         <h2>How a day goes</h2>
-        <p>There’s always a beautiful one, a strange one, a funny one, a moving one and a fascinating one. That’s so you’ll disagree.</p>
+        <p>In packs, you can tell us what made you keep a picture. We try to bring together five different reasons each day.</p>
         <ul className="votes">{REACTIONS.map((reaction) => <li key={reaction.id} data-suit={reaction.id}><Suit id={reaction.id} size={16} /> {reaction.name}</li>)}</ul>
         <p>You choose blind: no titles, no authors, no likes, and no peeking at what anybody else kept. Once you’ve kept one, it stays kept. After your guesses you find out who kept what, and what you were all looking at.</p>
         <p>New pictures come out at {turns} your time.</p>
@@ -31,9 +29,9 @@ export function About({ config }: { config: Config }) {
 
       <section id="hosts">
         <h2>Who picks the five?</h2>
-        <p>Some days have a host. They choose five pictures, keep one themselves, and tell the stories behind them.{config.contact && <> Would you like a day? <a href={config.contact}>Write to us</a>.</>}</p>
-        <p>Some days it’s us. Those pictures were chosen, and their stories written, by the AI that helped build this game. Below each story there’s a link, so that you can read more and check it. It can still be wrong. If you spot a mistake, <a href={ISSUES} target="_blank" rel="noreferrer">please say so</a>.</p>
-        <p>On all other days, players have dug up the pictures themselves, in <Link to="/packs">packs</Link>, and what you guess is which one most people will keep.</p>
+        <p>The game draws from Wikimedia Commons, giving priority to pictures people kept in <Link to="/packs">packs</Link>. You guess which one most people will keep.</p>
+        <p>Guest hosts can choose the five, keep one and tell their own stories.{config.contact && <> Would you like a day? <a href={config.contact}>Write to us</a>.</>}</p>
+        <p>Picture titles and descriptions come from Commons. Follow “See it on Commons” to read the full file page.</p>
       </section>
 
       <section>

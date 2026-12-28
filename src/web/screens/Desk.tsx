@@ -155,7 +155,7 @@ const Figure = ({ name, value, children }: { name: string; value: string; childr
 
 // ── Who hosts next? ─────────────────────────────────────────────────────────
 
-const PLANS: Record<Booking['plan'], string> = { guest: 'Guest', house: 'House five', crowd: 'What players dug up' };
+const PLANS: Record<Booking['plan'], string> = { guest: 'Guest', house: 'House five', crowd: 'Vote' };
 
 function Hosts({ bookings, house, shareUrl, onBook, onUnbook }: {
   bookings: Booking[];
@@ -179,7 +179,7 @@ function Hosts({ bookings, house, shareUrl, onBook, onUnbook }: {
   return (
     <section>
       <h2>Hosts</h2>
-      <p>Give somebody a day, and send them the link you get. {house > 0 ? `Days without a guest get one of the ${plural(house, 'house five')} in reserve.` : 'There’s no house five left, so days without a guest are made from what players dug up.'}</p>
+      <p>Give somebody a day, and send them the link you get. {house > 0 ? `Days without a guest get one of the ${plural(house, 'house five')} in reserve.` : 'On days without a guest, players guess which picture will get the most votes.'}</p>
       <form className="form desk-book" onSubmit={book}>
         <div className="field"><label htmlFor={`${id}d`}>Day</label>
           <span className="select"><select id={`${id}d`} value={day} onChange={(event) => setDay(event.target.value)}>{free.map((booking) => <option key={booking.day} value={booking.day}>{longDay(booking.day)}</option>)}</select></span>

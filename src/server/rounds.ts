@@ -181,8 +181,10 @@ function readings(ctx: Context, player: PlayerRow, place: Place, cards: readonly
   // Whoever sent the link comes first, then the host, then everybody else.
   const sender = people[0]?.id === place.from?.id ? people.splice(0, 1) : [];
   const host = hostOf(place.day);
-  const about = host.kind === 'crowd' ? 'crowd' : 'host';
-  const truth = about === 'host' ? place.day.kept_id : place.day.winner_id;
+  // A completed guess still belongs to the question that player answered.
+  const previous = said.get('host')?.previous_pick;
+  const about = host.kind === 'crowd' && !previous ? 'crowd' : 'host';
+  const truth = about === 'host' ? previous ?? place.day.kept_id : place.day.winner_id;
   // A day that ended without a favourite has none to guess.
   if (!said.has(about) && (place.day.closed || about === 'host') && !onTable(truth)) return [...sender, ...people];
   const leading: Mind = {
@@ -208,8 +210,8 @@ function recordsOf(ctx: Context, playerId: string, except: string): Map<string, 
      FROM guesses g JOIN packs k ON k.player_id = g.about AND (k.day = g.round OR k.id = g.round)
      WHERE g.player_id = ?1 AND g.card_id IS NOT NULL AND g.round != ?2 AND k.kept_id IS NOT NULL AND (k.day IS NULL OR ${ON_THE_DAY('g.at', 'g.round')}) GROUP BY g.about
      UNION ALL
-     SELECT g.about, SUM(g.card_id = CASE g.about WHEN 'host' THEN d.kept_id ELSE d.winner_id END), COUNT(*)
-     FROM guesses g JOIN dailies d ON d.day = g.round AND CASE g.about WHEN 'host' THEN d.kept_id ELSE d.winner_id END IS NOT NULL
+     SELECT g.about, SUM(g.card_id = CASE g.about WHEN 'host' THEN coalesce(g.previous_pick, d.kept_id) ELSE d.winner_id END), COUNT(*)
+     FROM guesses g JOIN dailies d ON d.day = g.round AND CASE g.about WHEN 'host' THEN coalesce(g.previous_pick, d.kept_id) ELSE d.winner_id END IS NOT NULL
      WHERE g.player_id = ?1 AND g.about IN ('host', 'crowd') AND g.card_id IS NOT NULL AND g.round != ?2 AND ${ON_THE_DAY('g.at', 'g.round')} GROUP BY g.about`,
     playerId, except,
   );
@@ -275,14 +277,15 @@ function answers(ctx: Context, player: PlayerRow, place: Place, mine: PackRow, c
     `SELECT card_id AS card, COUNT(*) AS times FROM guesses WHERE round = ? AND about = ? AND card_id IS NOT NULL
      GROUP BY card_id ORDER BY times DESC`, place.id, player.id,
   );
-  const truth = place.day && (place.day.kept_id ?? place.day.winner_id);
+  const previous = said.get('host')?.previous_pick;
+  const truth = place.day && (previous ?? place.day.kept_id ?? place.day.winner_id);
   return {
     closed: place.day?.closed === 1,
     plays,
     leader: truth && cards.some((card) => card.id === truth)
       ? db.get<{ of: number; right: number }>(
           `SELECT COUNT(*) AS of, COALESCE(SUM(card_id = ?), 0) AS right FROM guesses WHERE round = ? AND about = ? AND card_id IS NOT NULL`,
-          truth, place.id, hostOf(place.day!).kind === 'crowd' ? 'crowd' : 'host',
+          truth, place.id, !previous && hostOf(place.day!).kind === 'crowd' ? 'crowd' : 'host',
         )!
       : null,
     winner: place.day?.winner_id ?? null,
@@ -432,7 +435,7 @@ export function guess(ctx: Context, player: PlayerRow, id: string, guesses: read
 function news(ctx: Context, player: PlayerRow, except: string): News[] {
   const rows = ctx.db.all<GuessRow & { kept: number }>(
     `SELECT n.* FROM (
-       SELECT g.*, CASE g.about WHEN 'host' THEN d.kept_id WHEN 'crowd' THEN d.winner_id ELSE k.kept_id END AS kept
+       SELECT g.*, CASE g.about WHEN 'host' THEN coalesce(g.previous_pick, d.kept_id) WHEN 'crowd' THEN d.winner_id ELSE k.kept_id END AS kept
        FROM guesses g LEFT JOIN dailies d ON d.day = g.round LEFT JOIN packs k ON k.player_id = g.about AND (k.day = g.round OR k.id = g.round)
        WHERE g.player_id = ? AND g.round != ? AND g.told = 0 AND g.card_id IS NOT NULL) n
      JOIN cards a ON a.id = n.card_id AND a.state != 'pulled' JOIN cards b ON b.id = n.kept AND b.state != 'pulled'
